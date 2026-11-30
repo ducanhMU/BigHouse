@@ -138,7 +138,7 @@ Mọi cổng đều bind `127.0.0.1` trên server:
 | 5432 | PostgreSQL | user theo app (DBeaver, `psql`) |
 | 9000 / 9001 | Object storage: S3 API / console | root storage |
 | 8181 | Lakekeeper UI + API | không xác thực |
-| 8080 | Trino UI + JDBC | tên tuỳ ý (chưa bật xác thực) |
+| 8080 | Trino UI + JDBC | user/mật khẩu Trino (mục 8) |
 | 8090 / 18080 | Spark master UI / Spark History | — |
 | 8081 | Airflow | admin trong `.env` |
 | 8082 | Kafka UI | user/pass trong `.env` |
@@ -218,7 +218,17 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 - Catalog:
   - `iceberg`: REST → `http://lakekeeper:8181/catalog`, warehouse `lakehouse`, vended credentials, `fs.native-s3.enabled`, endpoint `${S3_ENDPOINT}`, path-style.
   - `tpch`: dữ liệu mẫu cho bài kiểm.
-- Chưa bật xác thực. User theo vai trò và `rules.json` làm khi bên chatbot cần.
+- **Bật xác thực mật khẩu ngay từ B1** (file `password.db`). Lý do: không xác thực thì Trino tin mọi tên user client tự khai, nên tài khoản chỉ đọc của chatbot sẽ vô nghĩa; bật sau thì phải sửa mọi client.
+  - Chỉ dùng trong network nội bộ, nên giai đoạn 1 cho phép mật khẩu qua HTTP (`http-server.authentication.allow-insecure-over-http=true`). TLS để giai đoạn 2.
+  - Phân quyền bằng `rules.json` (file-based access control):
+
+  | User | Dùng bởi | Quyền |
+  |---|---|---|
+  | `admin` | Người dùng qua DBeaver/UI | Toàn quyền |
+  | `etl` | Airflow, dbt | Đọc/ghi `iceberg.*` |
+  | `superset` | Superset | Chỉ đọc `silver`, `gold` |
+  | `openmetadata` | OM ingestion | Chỉ đọc metadata |
+  | `serving_ro` | Chatbot | Chỉ `SELECT` `silver`, `gold` (mở thêm theo yêu cầu xuan_kien) |
 - Bật `/metrics` (OpenMetrics) cho Prometheus.
 
 ## 9. Spark — engine xử lý
@@ -356,13 +366,30 @@ Iceberg dọn file cũ bằng job `iceberg_maintenance.py`.
 
 ## 17. Bí mật
 
-- `scripts/tao-env.sh` tạo `.env` từ `.env.example` và **tự sinh** mọi mật khẩu và khoá bằng `openssl rand`:
+- `infra/scripts/tao-env.sh` tạo `.env` từ `.env.example` và **tự sinh** mọi mật khẩu và khoá bằng `openssl rand`:
   - mật khẩu PG từng app, object storage, ES;
   - khoá mã hoá Lakekeeper;
   - Airflow fernet và secret key, Superset `SECRET_KEY`;
   - NiFi single-user, Fernet của OM, cặp RSA của OM (đặt trong `secrets/`).
 - `.env` và `secrets/` có `chmod 600`, nằm trong `.gitignore`. Chạy lại script **không ghi đè** giá trị đã có.
-- **Sao lưu `.env` và `secrets/`.** Mất khoá mã hoá thì dữ liệu Lakekeeper và OM không dùng lại được.
+- **Sao lưu `.env` và `secrets/`** (mục 17.1). Mất khoá mã hoá thì dữ liệu Lakekeeper và OM không dùng lại được.
+
+### 17.1 Sao lưu ra cloud bằng rclone
+
+Service `backup` (thư mục `infra/backup/`): container nhỏ có `rclone`, `pg_dump`, `mc` và bộ lập lịch cron (`supercronic`).
+
+| Sao lưu gì | Cách | Tần suất | Giữ |
+|---|---|---|---|
+| Mọi DB PostgreSQL (Lakekeeper catalog, OM, Airflow, Superset, nifi, serving) | `pg_dump -Fc` từng DB | Hằng ngày 01:00 | 14 bản |
+| `.env`, `secrets/` | Nén tar | Hằng ngày + mỗi khi đổi | 14 bản |
+| Flow NiFi | Export flow definition qua API | Hằng ngày | 14 bản |
+| Cấu hình Grafana | Đã nằm trong git (`observability/`), không cần | — | — |
+| Dữ liệu Iceberg (`warehouse`) | **Giai đoạn 1 không sao lưu** — lớn, và nạp lại được từ nguồn/Kafka. Sau họp, nếu có bảng không nạp lại được thì `rclone sync` riêng các bảng đó | — | — |
+
+- Đích: rclone remote do bạn cấu hình (Google Drive, S3, OneDrive…). File `rclone.conf` nằm trong `secrets/`, không commit.
+- **Mã hoá trước khi đẩy lên** bằng remote `crypt` của rclone, vì bản sao có chứa `.env` và khoá. Mật khẩu crypt **cất ngoài server**: mất nó là không giải mã được bản sao.
+- Kết quả mỗi lần chạy (thành công/lỗi, dung lượng, thời gian) ghi ra log, Filebeat thu về ES và hiện trên dashboard Hệ thống.
+- `infra/backup/README.md` có quy trình khôi phục, và **thử khôi phục một lần** vào DB tạm ngay khi dựng xong.
 
 ## 18. Tổ chức code
 
@@ -533,6 +560,7 @@ Mỗi bước xong khi phần tương ứng của `make test` đạt. B0–B3 ch
 | B4 | Kafka, Kafka UI, NiFi chính thức (cấu hình từ kết quả POC) | #7, #8 |
 | B5 | Superset | #9 |
 | B6 | OpenMetadata + ingestion (dùng ES đã có từ B2) | #10, đủ #11 |
+| B7 | Sao lưu: service `backup`, rclone ra cloud (mã hoá), thử khôi phục | Có bản sao trên cloud; khôi phục được DB `lakekeeper` vào DB tạm |
 
 ## 21. Còn mở
 
