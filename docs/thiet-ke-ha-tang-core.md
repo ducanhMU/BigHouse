@@ -224,11 +224,13 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 
   | User | Dùng bởi | Quyền |
   |---|---|---|
-  | `admin` | Người dùng qua DBeaver/UI | Toàn quyền |
-  | `etl` | Airflow, dbt | Đọc/ghi `iceberg.*` |
+  | `admin` | duc_anh | Toàn quyền |
+  | `etl` | NiFi qua Lakekeeper, Airflow, dbt, Spark | Đọc/ghi `bronze`, `silver`, `gold` |
+  | Tài khoản cá nhân | Thành viên | Đọc theo vai trò, ghi chỉ `dev_<tên>` ([quy tắc dùng chung §3](quy-tac-dung-chung.md)) |
   | `superset` | Superset | Chỉ đọc `silver`, `gold` |
   | `openmetadata` | OM ingestion | Chỉ đọc metadata |
   | `serving_ro` | Chatbot | Chỉ `SELECT` `silver`, `gold` (mở thêm theo yêu cầu xuan_kien) |
+  - Resource groups: `etl` ưu tiên cao nhất; mỗi người dùng tối đa 3 query chạy cùng lúc; `serving_ro` tối đa 5 query và có giới hạn bộ nhớ.
 - Bật `/metrics` (OpenMetrics) cho Prometheus.
 
 ## 9. Spark — engine xử lý
@@ -553,7 +555,7 @@ Mỗi bước xong khi phần tương ứng của `make test` đạt. B0–B3 ch
 
 | Bước | Nội dung | Kiểm |
 |---|---|---|
-| B0 | Khung repo (đủ 4 vùng + README theo khuôn, CODEOWNERS), `tao-env.sh`, `ssh-config.example`, Makefile, PostgreSQL + init, Redis, object storage (Silo) + init + **kiểm STS**; chốt tag image | #1, #2, kiểm QĐ-006 |
+| B0 | Khung repo (đủ 4 vùng + README theo khuôn, CODEOWNERS, mẫu issue), lệnh `lh` + sudoers mẫu, script tạo tài khoản theo [quy tắc dùng chung](quy-tac-dung-chung.md), `tao-env.sh`, `ssh-config.example`, Makefile, PostgreSQL + init, Redis, object storage (Silo) + init + **kiểm STS**; chốt tag image | #1, #2, kiểm QĐ-006 |
 | B1 | Lakekeeper, Trino, Spark (master, worker, history) + **POC NiFi → Iceberg** bằng container NiFi tạm (điểm dễ gãy nhất, làm sớm) | #3, #4, #12, Spark đọc được `bronze.smoke`, POC QĐ-002 |
 | B2 | **Observability**: Prometheus, exporters, Grafana, Elasticsearch + `es-init`, Filebeat (đi sớm để theo dõi được các bước sau) | một phần #11 |
 | B3 | Airflow + dbt + spark-submit + DAG smoke + DAG bảo trì | #5, #6 |

@@ -6,6 +6,7 @@ Kafka + NiFi (ingest) · MinIO + Iceberg + Spark + dbt + Trino (lakehouse) · Ai
 - Đánh giá kiến trúc & lộ trình: [docs/kien-truc-va-phuong-an.md](docs/kien-truc-va-phuong-an.md)
 - Thiết kế hạ tầng core giai đoạn 1: [docs/thiet-ke-ha-tang-core.md](docs/thiet-ke-ha-tang-core.md)
 - Các quyết định: [docs/quyet-dinh/](docs/quyet-dinh/)
+- **Quy tắc dùng chung server (đọc trước khi bắt đầu):** [docs/quy-tac-dung-chung.md](docs/quy-tac-dung-chung.md)
 
 ## Trạng thái
 
