@@ -210,7 +210,7 @@ Danh sách dịch vụ, nhóm (profile), trần RAM/CPU và giới hạn đĩa: 
 - Một repo, `docker-compose.yml` gốc dùng `include:` từng file trong `compose/`; cấu hình mỗi dịch vụ ở `services/<tên>/`.
 - **Ghim phiên bản image** (không dùng `latest`); kiểm tương thích chéo NiFi ↔ Lakekeeper ↔ Trino ↔ Spark/Iceberg runtime ↔ OpenMetadata ↔ Elasticsearch trước khi chốt.
 - **Không dùng image Bitnami** (đã chuyển sang mô hình trả phí/legacy từ 2025) — dùng image chính chủ (`apache/kafka`, `apache/nifi`, `postgres`/`pgvector`, ...).
-- **MinIO**: bản community đã ngừng phát hành image dựng sẵn từ cuối 2025 → ghim bản phát hành cuối cùng, hoặc cân nhắc thay bằng SeaweedFS/Garage nếu cần cập nhật bảo mật. Phải hỗ trợ STS (cho vended credentials). Chốt ở P0.
+- **Object storage**: image MinIO community đã ngừng phát hành, repo đã archive → dùng **Silo** (fork được duy trì), dự phòng SeaweedFS ([QĐ-006](quyet-dinh/006-object-storage-silo.md)). Tên "MinIO" trong các sơ đồ hiểu là object storage S3 này.
 - Bí mật chỉ nằm trong `.env` (không commit); repo có `.env.example`. Không truyền mật khẩu trên dòng lệnh. Khoá mã hoá (Lakekeeper, Fernet của OM, khoá ký JWT của OM) **tự sinh riêng**, không dùng giá trị mặc định trong compose mẫu, và phải sao lưu.
 - Mọi dịch vụ có `healthcheck`, `depends_on: condition: service_healthy`, giới hạn `mem_limit`.
 - Cổng các dịch vụ chỉ bind `127.0.0.1` trên server; ra ngoài duy nhất qua ssh tunnel.

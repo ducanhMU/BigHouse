@@ -14,7 +14,7 @@ flowchart TB
     subgraph STORE["Lưu trữ & catalog"]
       PG[("PostgreSQL 17<br/>+ pgvector")]
       RD[("Redis")]
-      MN[("MinIO<br/>S3 + STS")]
+      MN[("Object storage S3<br/>Silo · STS")]
       LK["Lakekeeper<br/>Iceberg REST"]
     end
 
@@ -69,7 +69,7 @@ flowchart TB
   PR -.-> AF
 ```
 
-- **Một network `lakehouse`.** Các container gọi nhau bằng tên service (`postgres:5432`, `minio:9000`, `lakekeeper:8181`…).
+- **Một network `lakehouse`.** Các container gọi nhau bằng tên service (`postgres:5432`, `object-storage:9000`, `lakekeeper:8181`…).
 - **Không có reverse proxy ở giai đoạn 1.** Mỗi UI mở một cổng riêng, **chỉ trên `127.0.0.1`** của server. Mọi người vào qua ssh tunnel với file `~/.ssh/config` mẫu (mục 4). Traefik và SSO để giai đoạn 2 ([QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md)).
 - Spark và Trino chạy song song, chia vai theo loại tải ([QĐ-005](quyet-dinh/005-spark-va-trino-chia-vai.md)).
 
@@ -81,7 +81,7 @@ flowchart TB
 |---|---|---|---|
 | **core** | `postgres` + job `pg-init` | `pgvector/pgvector:pg17` | DB dùng chung; init tạo DB/role/extension, chạy lại không tạo trùng |
 | core | `redis` | `redis:7.4` | Cache Superset |
-| core | `minio` + job `minio-init` | `minio/minio` (bản cuối có image) 🔧 | S3 + STS; init tạo bucket/user/policy |
+| core | `object-storage` + job `object-storage-init` | `pgsty/silo` (fork được duy trì của MinIO), dự phòng SeaweedFS — [QĐ-006](quyet-dinh/006-object-storage-silo.md) | S3 + STS; init tạo bucket/user/policy bằng `mc` |
 | core | `lakekeeper` + job `lakekeeper-migrate`, `lakekeeper-init` | `quay.io/lakekeeper/catalog` | Iceberg REST; init bootstrap, warehouse, namespace |
 | core | `trino` | `trinodb/trino` | Engine truy vấn |
 | core | `spark-master`, `spark-worker`, `spark-history` | tự build `apache/spark:3.5.x` + Iceberg runtime 🔧 | Engine xử lý |
@@ -92,8 +92,8 @@ flowchart TB
 | **bi** | `superset-init`, `superset` | tự build `apache/superset` + driver Trino | BI |
 | **catalog** | `elasticsearch` + job `es-init` | `elasticsearch:8.x` 🔧 (theo bản OM hỗ trợ) | Search của OM + kho log |
 | catalog | `openmetadata-migrate`, `openmetadata`, `openmetadata-ingestion` | `openmetadata/server`, `openmetadata/ingestion` 2.0.x 🔧 | Catalog |
-| **observability** | `prometheus`, `grafana` | `prom/prometheus` 3.x, `grafana/grafana` | Metrics, dashboard, cảnh báo |
-| observability | `cadvisor`, `node-exporter`, `postgres-exporter`, `kafka-exporter`, `statsd-exporter` | | Thu metrics |
+| **observability** | `prometheus`, `grafana` | `prom/prometheus` 3.x, `grafana/grafana` | Metrics, dashboard (cảnh báo để sau) |
+| observability | `cadvisor`, `node-exporter`, `statsd-exporter` | | Thu metrics nền (container, máy chủ, Airflow). Exporter khác thêm sau theo hướng dẫn |
 | observability | `filebeat` | `elastic/filebeat` (cùng bản ES) | Thu log container → ES |
 
 `make up` bật **tất cả**. Profile chỉ dùng khi muốn chạy một phần, ví dụ thử trên laptop.
@@ -105,7 +105,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   PG["postgres"] --> PGI["pg-init"]
-  MN["minio"] --> MNI["minio-init"]
+  MN["object-storage"] --> MNI["object-storage-init"]
   PGI --> LKM["lakekeeper-migrate"] --> LK["lakekeeper"] --> LKI["lakekeeper-init"]
   MNI --> LKI
   LKI --> TR["trino"]
@@ -136,7 +136,7 @@ Mọi cổng đều bind `127.0.0.1` trên server:
 | Cổng | Đích | Đăng nhập giai đoạn 1 |
 |---|---|---|
 | 5432 | PostgreSQL | user theo app (DBeaver, `psql`) |
-| 9000 / 9001 | MinIO S3 API / console | root MinIO |
+| 9000 / 9001 | Object storage: S3 API / console | root storage |
 | 8181 | Lakekeeper UI + API | không xác thực |
 | 8080 | Trino UI + JDBC | tên tuỳ ý (chưa bật xác thực) |
 | 8090 / 18080 | Spark master UI / Spark History | — |
@@ -184,16 +184,19 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
 - Superuser `postgres` chỉ dùng cho `pg-init`. App nào dùng user của app đó, mật khẩu riêng trong `.env`.
 - Cấu hình: `max_connections = 500`, `shared_buffers = 512MB`, bật `pg_stat_statements` để soi câu lệnh chậm.
 
-## 6. MinIO
+## 6. Object storage (Silo)
+
+Silo là bản fork MinIO được cộng đồng duy trì: cùng API, cùng công cụ `mc`. Lý do chọn và phương án dự phòng: [QĐ-006](quyet-dinh/006-object-storage-silo.md).
+Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://object-storage:9000`), `S3_REGION`, `S3_PATH_STYLE=true`. Không service nào ghi cứng tên sản phẩm, nên đổi storage chỉ phải sửa `infra/object-storage/`.
 
 | Bucket | Dùng cho |
 |---|---|
 | `warehouse` | Iceberg: mọi bảng bronze/silver/gold |
 | `landing` | File thô: phương án dự phòng của QĐ-002, file tải lên |
-| `spark-events` | Event log của Spark, để History Server đọc |
+| `spark-events` | Event log Spark cho History Server |
 | `backup` | Dump PG, export flow NiFi |
 
-| User MinIO | Quyền | Dùng bởi |
+| User | Quyền | Dùng bởi |
 |---|---|---|
 | `lakekeeper` | RW `warehouse` + `sts:AssumeRole` | Lakekeeper cấp credential tạm cho NiFi, Trino, Spark |
 | `spark` | RW `spark-events`, `landing` (+ `warehouse` dự phòng) | Spark |
@@ -203,7 +206,7 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
 
 - `lakekeeper-init` làm:
   - bootstrap;
-  - tạo warehouse `lakehouse`: S3 flavor `minio`, endpoint `http://minio:9000`, path-style, **STS bật** (vended credentials);
+  - tạo warehouse `lakehouse`: S3 flavor `minio` (Silo tương thích), endpoint `${S3_ENDPOINT}`, path-style, **STS bật** (vended credentials);
   - tạo namespace `bronze`, `silver`, `gold`.
   Script kiểm trước khi tạo, nên chạy lại không lỗi.
 - Giai đoạn 1 chưa bật xác thực (`allowall`), chỉ truy cập được qua network Docker và tunnel.
@@ -213,7 +216,7 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
 
 - 1 node (coordinator kiêm worker). `-Xmx3G`, `query.max-memory-per-node=1.5GB`, `cpus: 3`.
 - Catalog:
-  - `iceberg`: REST → `http://lakekeeper:8181/catalog`, warehouse `lakehouse`, vended credentials, `fs.native-s3.enabled`, endpoint MinIO, path-style.
+  - `iceberg`: REST → `http://lakekeeper:8181/catalog`, warehouse `lakehouse`, vended credentials, `fs.native-s3.enabled`, endpoint `${S3_ENDPOINT}`, path-style.
   - `tpch`: dữ liệu mẫu cho bài kiểm.
 - Chưa bật xác thực. User theo vai trò và `rules.json` làm khi bên chatbot cần.
 - Bật `/metrics` (OpenMetrics) cho Prometheus.
@@ -230,7 +233,7 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
 - Airflow gửi job bằng `SparkSubmitOperator`, **client mode**:
   - driver chạy trong container Airflow, đặt `spark.driver.host` và cố định `spark.driver.port`, `spark.blockManager.port`;
   - Airflow pool `spark` = 2 slot.
-- Code job đặt ở `spark/jobs/` trong repo, mount vào Airflow. Mình cung cấp 2 job mẫu:
+- Code job đặt ở `pipelines/spark_jobs/` trong repo, mount vào Airflow. Mình cung cấp 2 job mẫu:
   - `smoke_bronze_to_silver.py`: đọc bronze, dedupe, `MERGE INTO` silver;
   - `iceberg_maintenance.py`: `rewrite_data_files`, `expire_snapshots`, `remove_orphan_files` cho mọi bảng.
 
@@ -242,7 +245,7 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
   - `log.retention.hours=72`, `log.retention.bytes=1073741824` (1 GB mỗi partition);
   - `auto.create.topics.enable=false`;
   - `num.partitions=3`.
-- Metrics: JMX exporter java agent (cổng 7071) và `kafka-exporter` (lag của từng consumer group).
+- Metrics: để sau (JMX exporter, `kafka-exporter` cho consumer lag), thêm theo hướng dẫn giám sát.
 
 ## 11. NiFi
 
@@ -259,7 +262,7 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
   - Java 17, `pyspark` (cùng bản cụm Spark), `apache-airflow-providers-apache-spark`, `-trino`, `-fab`;
   - dbt-trino trong **venv riêng** `/opt/dbt-venv`, để không xung đột thư viện với Airflow.
 - `LocalExecutor`, `parallelism=16`. Bốn service: `apiserver`, `scheduler`, `dag-processor`, `triggerer`. Giới hạn RAM scheduler cao hơn các service khác, vì driver Spark chạy trong đó.
-- Mount từ repo: `airflow/dags/`, `dbt/`, `spark/jobs/`. Đây là **chỗ của teammate**.
+- Mount từ repo: `pipelines/dags/`, `pipelines/dbt/`, `pipelines/spark_jobs/`. Đây là **chỗ của teammate**.
 - Connection khai bằng biến môi trường: `AIRFLOW_CONN_TRINO_DEFAULT`, `AIRFLOW_CONN_SPARK_DEFAULT` (`spark://spark-master:7077`).
 - Metrics: StatsD → `statsd-exporter` → Prometheus.
 
@@ -280,51 +283,43 @@ Ai bị trùng cổng trên laptop thì tự đổi số bên trái của dòng 
   - chỉ bật metadata ingestion;
   - tạo sẵn service kết nối Trino.
 
-## 15. Giám sát — theo dõi hiệu năng job và phát hiện bất thường
+## 15. Giám sát — bản cơ bản
 
-### 15.1 Thu thập gì, từ đâu
+Giai đoạn 1 chỉ dựng **nền cơ bản**. Ai cần theo dõi thêm thì tự mở rộng theo hướng dẫn trong `infra/monitoring/README.md` (mục 18.3). **Cảnh báo (alerting) để sau.**
 
-| Đối tượng | Câu hỏi cần trả lời | Nguồn metrics |
+### 15.1 Thu thập gì
+
+| Đối tượng | Cách lấy | Thêm container? |
 |---|---|---|
-| **Airflow** | DAG/task nào fail? Task nào chạy lâu bất thường? Task có xếp hàng chờ không? | statsd-exporter: `dag_run.duration`, `ti.finish` theo trạng thái, `task.duration`, `pool.queued_slots` |
-| **Spark** | Job chậm ở stage nào? Executor có bị thiếu RAM, spill, GC nhiều không? | PrometheusServlet (driver + executor) + **History Server** để xem chi tiết stage/skew |
-| **Trino** | Query nào chậm hoặc lỗi? Có query xếp hàng không? | `/metrics`: running/queued/failed queries, CPU, bộ nhớ; UI Trino để xem từng query |
-| **NiFi** | Hàng đợi có dồn không? Có chạm back-pressure không? Luồng có lỗi không? | 🔧 Endpoint Prometheus của NiFi 2.x cần xác thực, kiểm cách scrape ở B2 (token dịch vụ hoặc exporter nhỏ gọi API) |
-| **Kafka** | Consumer (NiFi) có tụt lag không? Broker có ổn không? | `kafka-exporter` (lag theo group/topic) + JMX |
-| **PostgreSQL** | Kết nối có gần chạm giới hạn không? Có câu lệnh chậm không? | postgres-exporter + `pg_stat_statements` |
-| **Lakekeeper, MinIO** | Catalog và kho lưu trữ có ổn không? | endpoint metrics có sẵn |
-| **Container** | Container nào ăn CPU/RAM? Có bị OOMKilled hay restart lặp không? | cAdvisor |
-| **Máy chủ** | Còn bao nhiêu CPU, RAM, **đĩa**? | node-exporter |
-| **Log** | Lỗi gì, ở đâu, lúc nào? | Filebeat → ES `logs-*`, xem bằng Grafana (Explore / panel log) |
+| Container: CPU, RAM, IO, restart, OOM | cAdvisor | có (`cadvisor`) |
+| Máy chủ: CPU, RAM, **đĩa** | node-exporter | có (`node-exporter`) |
+| Airflow: DAG/task chạy bao lâu, thành công hay lỗi | StatsD → `statsd-exporter` | có (`statsd-exporter`) |
+| Spark: driver, executor | `PrometheusServlet` có sẵn; chi tiết job xem ở History Server | không |
+| Trino: query chạy/xếp hàng/lỗi, bộ nhớ | endpoint `/metrics` có sẵn | không |
+| Lakekeeper, object storage | endpoint metrics có sẵn | không |
+| Log mọi container | Filebeat → ES `logs-*`, xem bằng Grafana | có (`filebeat`) |
 
-### 15.2 Dashboard dựng sẵn (Grafana provision từ repo)
+Để sau, khi có người cần (đều chỉ là thêm một exporter theo hướng dẫn):
 
-1. **Tổng quan hệ thống**: trạng thái từng service, CPU/RAM/đĩa máy chủ, container restart hoặc OOM.
-2. **Sức khoẻ job**: tỉ lệ thành công của DAG/task, top task chậm, thời gian chạy so với trung bình 7 ngày, Spark app đang chạy, Trino query lỗi/xếp hàng.
-3. **Ingest**: lag Kafka theo consumer group, hàng đợi NiFi (khi scrape được).
-4. **Log**: lọc theo service, mức độ, từ khoá.
-
-Dashboard chi tiết theo từng luồng do xuan_kien và các teammate dựng thêm.
-
-### 15.3 Cảnh báo cơ bản (Grafana alerting)
-
-| Cảnh báo | Điều kiện (mặc định, chỉnh sau) |
+| Exporter | Dùng để |
 |---|---|
-| Task Airflow fail | Bất kỳ task nào kết thúc `failed` |
-| Task chạy lâu bất thường | Thời gian > 2 × trung bình 7 ngày của chính task đó |
-| Kafka lag tăng | Lag của một group tăng liên tục 15 phút |
-| Đĩa máy chủ | > 80 % (cảnh báo), > 90 % (nghiêm trọng) |
-| Container | OOMKilled, hoặc restart > 3 lần trong 10 phút |
-| PG kết nối | > 80 % `CONNECTION LIMIT` của một DB |
-| Trino | Query fail > 5 lần trong 10 phút |
+| `postgres-exporter` | Kết nối, câu lệnh chậm |
+| `kafka-exporter` | Consumer lag |
+| Kafka JMX | Broker |
+| NiFi | Endpoint Prometheus của NiFi 2.x cần xác thực |
 
-🔧 Kênh nhận cảnh báo (Telegram/Slack/email) chốt với nhóm. Giai đoạn 1 xem trên Grafana.
+### 15.2 Dashboard dựng sẵn
 
-### 15.4 Lưu giữ
+1. **Hệ thống:** CPU/RAM/đĩa máy chủ, tài nguyên từng container, container restart hoặc OOM.
+2. **Job:** số task Airflow thành công/lỗi, thời gian chạy từng task theo ngày (thấy task nào chậm dần), Spark app, Trino query lỗi/xếp hàng.
 
-- Prometheus giữ 15 ngày, tối đa 10 GB.
-- Log trong ES giữ 7 ngày.
-- Spark event log giữ 14 ngày (`spark.history.fs.cleaner`).
+Kèm datasource ES để xem log trong Grafana Explore.
+
+### 15.3 Lưu giữ
+
+- Prometheus: 15 ngày, tối đa 10 GB.
+- Log trong ES: 7 ngày.
+- Spark event log: 14 ngày.
 
 ## 16. Tài nguyên
 
@@ -332,7 +327,7 @@ Dashboard chi tiết theo từng luồng do xuan_kien và các teammate dựng t
 
 | Nhóm | Trần RAM |
 |---|---|
-| Lưu trữ (postgres 2, redis 0,25, minio 1, lakekeeper 0,5) | ~4 GB |
+| Lưu trữ (postgres 2, redis 0,25, object storage 1, lakekeeper 0,5) | ~4 GB |
 | Trino | 4 GB |
 | Spark (master 0,5, worker 5, history 0,5) | 6 GB |
 | Ingest (kafka 1,5, kafka-ui 0,5, nifi 3) | 5 GB |
@@ -362,37 +357,116 @@ Iceberg dọn file cũ bằng job `iceberg_maintenance.py`.
 ## 17. Bí mật
 
 - `scripts/tao-env.sh` tạo `.env` từ `.env.example` và **tự sinh** mọi mật khẩu và khoá bằng `openssl rand`:
-  - mật khẩu PG từng app, MinIO, ES;
+  - mật khẩu PG từng app, object storage, ES;
   - khoá mã hoá Lakekeeper;
   - Airflow fernet và secret key, Superset `SECRET_KEY`;
   - NiFi single-user, Fernet của OM, cặp RSA của OM (đặt trong `secrets/`).
 - `.env` và `secrets/` có `chmod 600`, nằm trong `.gitignore`. Chạy lại script **không ghi đè** giá trị đã có.
 - **Sao lưu `.env` và `secrets/`.** Mất khoá mã hoá thì dữ liệu Lakekeeper và OM không dùng lại được.
 
-## 18. Cấu trúc repo
+## 18. Tổ chức code
+
+### 18.1 Cây thư mục
+
+Repo tách hai vùng: **`infra/`** do người làm hạ tầng giữ, **`pipelines/`** là chỗ cả nhóm xây luồng dữ liệu. Mỗi thành phần một thư mục, tự chứa compose, cấu hình và README của nó.
 
 ```
 lakehouse/
-├── docker-compose.yml          # chỉ gồm include: các file trong compose/
-├── compose/                    # core.yml ingest.yml orchestration.yml bi.yml catalog.yml observability.yml
-├── services/<service>/         # cấu hình, Dockerfile, script init của từng service
-├── airflow/dags/               # ← teammate: DAG (có DAG mẫu smoke + bảo trì Iceberg)
-├── spark/jobs/                 # ← teammate: job PySpark (có 2 job mẫu)
-├── dbt/                        # ← teammate: dự án dbt (có model mẫu smoke)
-├── nifi/flows/                 # ← teammate: flow export (JSON)
-├── grafana/dashboards/         # ← xuan_kien: dashboard (có 4 dashboard nền)
+├── README.md                  # giới thiệu, bắt đầu nhanh, bản đồ thư mục, ai phụ trách gì
+├── docker-compose.yml         # chỉ có include: infra/*/compose.yml
+├── .env.example               # mọi biến cấu hình, có chú thích
+├── Makefile                   # lệnh hằng ngày (make help)
+│
+├── infra/                     # HẠ TẦNG — mỗi thành phần một thư mục
+│   ├── README.md              # bảng thành phần, cổng, phụ thuộc; quy ước chung; cách thêm thành phần mới
+│   ├── postgres/              # compose.yml, init/*.sql, README.md
+│   ├── object-storage/        # compose.yml, init.sh, README.md
+│   ├── lakekeeper/
+│   ├── trino/                 # compose.yml, etc/ (catalog/*.properties), README.md
+│   ├── spark/                 # Dockerfile, conf/, compose.yml, README.md
+│   ├── kafka/
+│   ├── nifi/
+│   ├── airflow/               # Dockerfile, requirements.txt, compose.yml, README.md
+│   ├── superset/
+│   ├── elasticsearch/
+│   ├── openmetadata/
+│   └── monitoring/            # prometheus/, grafana/ (dashboards/, provisioning/), filebeat/, compose.yml, README.md
+│
+├── pipelines/                 # LUỒNG DỮ LIỆU — chỗ của cả nhóm
+│   ├── README.md              # quy ước đặt tên bảng/DAG/job, quy trình thêm luồng mới
+│   ├── dags/                  # Airflow DAG (mount vào Airflow) — có DAG smoke + bảo trì Iceberg
+│   ├── spark_jobs/            # job PySpark — có 2 job mẫu
+│   ├── dbt/                   # dự án dbt (silver → gold) — có model smoke
+│   └── nifi_flows/            # flow NiFi export (JSON) + hướng dẫn import
+│
 ├── scripts/
-│   ├── tao-env.sh  ssh-config.example
-│   ├── kiem-tra/               # smoke test từng bước + toàn hệ thống
-│   └── server/                 # cài Docker (quản trị chạy)
-├── .env.example  Makefile  README.md
+│   ├── README.md
+│   ├── tao-env.sh             # sinh .env + khoá
+│   ├── ssh-config.example     # mẫu ~/.ssh/config để vào các UI
+│   ├── kiem-tra/              # smoke test từng thành phần + toàn hệ thống
+│   └── server/                # việc của quản trị server (cài Docker)
+│
 └── docs/
+    ├── README.md              # mục lục tài liệu
+    ├── kien-truc-va-phuong-an.md
+    ├── thiet-ke-ha-tang-core.md
+    ├── quyet-dinh/            # QĐ-xxx (mỗi quyết định một file, có README liệt kê)
+    └── huong-dan/             # hướng dẫn ngắn theo việc (mục 18.3)
 ```
 
-`Makefile`:
+Muốn thêm một thành phần mới, ví dụ Keycloak: tạo `infra/keycloak/` có `compose.yml` + `README.md`, thêm một dòng `include` vào `docker-compose.yml` và một dòng vào bảng trong `infra/README.md`. Không phải sửa thư mục nào khác.
+
+### 18.2 Khuôn README cho mỗi thành phần
+
+Mọi `infra/<thành phần>/README.md` theo cùng khuôn, để ai mở thư mục nào cũng đọc theo một cách:
+
+```markdown
+# <Tên thành phần>
+
+**Vai trò:** một câu — làm gì trong hệ thống.
+**Phụ thuộc:** service cần lên trước.   **Ai dùng:** service nào gọi tới.
+
+## Truy cập
+| Cổng / URL | Dùng để | Đăng nhập (biến trong .env) |
+
+## Cấu hình
+| File / biến | Ý nghĩa | Giá trị mặc định |
+
+## Vận hành
+Lệnh hay dùng: bật/tắt, xem log, kiểm tra sức khoẻ (`scripts/kiem-tra/<thành phần>.sh`).
+
+## Mở rộng
+Cách làm những việc hay gặp (ví dụ Trino: thêm catalog; Spark: thêm worker; Kafka: tạo topic).
+
+## Sự cố thường gặp
+| Triệu chứng | Nguyên nhân | Cách xử lý |
+```
+
+### 18.3 Hướng dẫn ngắn theo việc (`docs/huong-dan/`)
+
+Mỗi file 1 trang, đi thẳng vào các bước:
+
+| File | Cho ai | Nội dung |
+|---|---|---|
+| `bat-dau.md` | Mọi người | Cấu hình ssh tunnel, mở các UI, tài khoản lấy ở đâu |
+| `them-dag-airflow.md` | Nhóm luồng | Viết DAG, gọi Spark/dbt, kiểm trên máy rồi đẩy lên |
+| `them-job-spark.md` | Nhóm luồng | Khuôn job PySpark đọc/ghi Iceberg, chạy thử, xem History Server |
+| `them-model-dbt.md` | Nhóm luồng | Thêm model silver → gold, chạy `dbt build` |
+| `them-luong-nifi.md` | Nhóm luồng | Import flow, controller service có sẵn, export lưu vào repo |
+| `them-giam-sat.md` | Mọi người | Thêm target scrape / exporter, thêm dashboard Grafana (đặt JSON vào `infra/monitoring/grafana/dashboards/`) |
+| `them-thanh-phan.md` | Người làm hạ tầng | Thêm service mới vào `infra/` theo quy ước |
+| `van-hanh.md` | Người trực | Bật/tắt, xem log, sao lưu `.env`/`secrets/`, dọn đĩa |
+
+### 18.4 Quy ước làm việc nhóm
+
+- Nhánh `main` luôn chạy được. Mỗi việc một nhánh, gộp qua Pull Request.
+- `CODEOWNERS`: `infra/` → người làm hạ tầng duyệt; `pipelines/` → nhóm luồng duyệt chéo.
+- Mỗi thư mục trong `infra/` thay đổi thì cập nhật README của chính nó trong cùng PR.
+- `Makefile`:
 
 | Lệnh | Tác dụng |
 |---|---|
+| `make help` | Liệt kê lệnh |
 | `make env` | Tạo `.env` |
 | `make up` | Bật tất cả |
 | `make up p=core` | Bật một nhóm |
@@ -408,15 +482,15 @@ lakehouse/
 |---|---|---|
 | 1 | Mọi container `healthy`, mọi job init `exited 0` | Hệ thống lên được |
 | 2 | Từng role đăng nhập được DB của mình; role A **không** vào được DB của role B | Tách quyền PG |
-| 3 | Trino: `CREATE TABLE iceberg.bronze.smoke AS SELECT * FROM tpch.tiny.orders`, đọc lại đủ số dòng | Trino ↔ Lakekeeper ↔ MinIO |
-| 4 | Lakekeeper API liệt kê thấy bảng; MinIO có file Parquet dưới `warehouse/` | Catalog và lưu trữ khớp nhau |
+| 3 | Trino: `CREATE TABLE iceberg.bronze.smoke AS SELECT * FROM tpch.tiny.orders`, đọc lại đủ số dòng | Trino ↔ Lakekeeper ↔ object storage |
+| 4 | Lakekeeper API liệt kê thấy bảng; object storage có file Parquet dưới `warehouse/` | Catalog và lưu trữ khớp nhau |
 | 5 | Airflow DAG `smoke_lakehouse` gồm hai bước: **Spark** `MERGE INTO silver.smoke` từ bronze, rồi **dbt-trino** build `gold.smoke_summary` từ silver. DAG thành công | Airflow ↔ Spark ↔ Trino ↔ dbt trên **cùng một bộ bảng** |
 | 6 | Spark History Server có app `smoke_bronze_to_silver` | Theo dõi được job Spark |
 | 7 | Kafka: tạo topic `smoke`, gửi rồi nhận lại 1 bản ghi | Kafka |
 | 8 | NiFi API trả về; từ container NiFi gọi được `kafka:9092`, `lakekeeper:8181`, `postgres:5432` | NiFi nối được tới đích |
 | 9 | Superset API: test connection Trino OK, truy vấn `gold.smoke_summary` có số | BI ↔ lakehouse |
 | 10 | OpenMetadata: chạy ingestion Trino, tìm thấy cả 3 bảng smoke | Catalog quét được lakehouse |
-| 11 | Prometheus: mọi target `up`, có metrics của DAG smoke và Spark app. ES `logs-*` có log của từng container. Grafana mở được 4 dashboard nền | Giám sát |
+| 11 | Prometheus: mọi target `up`, có metrics của DAG smoke và Spark app. ES `logs-*` có log của từng container. Grafana mở được 2 dashboard nền | Giám sát |
 | 12 | `make down && make up`, chạy lại #3, bảng vẫn còn | Dữ liệu bền qua restart |
 
 Bài kiểm chạy xong tự dọn bảng và topic smoke.
@@ -427,7 +501,7 @@ Mỗi bước xong khi phần tương ứng của `make test` đạt. B0–B3 ch
 
 | Bước | Nội dung | Kiểm |
 |---|---|---|
-| B0 | Khung repo, `tao-env.sh`, `ssh-config.example`, Makefile, PostgreSQL + init, Redis, MinIO + init; chốt tag image | #1, #2 |
+| B0 | Khung repo (đủ thư mục + README theo khuôn), `tao-env.sh`, `ssh-config.example`, Makefile, PostgreSQL + init, Redis, object storage (Silo) + init + **kiểm STS**; chốt tag image | #1, #2, kiểm QĐ-006 |
 | B1 | Lakekeeper, Trino, Spark (master, worker, history) | #3, #4, #12, Spark đọc được `bronze.smoke` |
 | B2 | **Observability**: Prometheus, exporters, Grafana, Elasticsearch + `es-init`, Filebeat (đi sớm để theo dõi được các bước sau) | một phần #11 |
 | B3 | Airflow + dbt + spark-submit + DAG smoke + DAG bảo trì | #5, #6 |
@@ -435,9 +509,7 @@ Mỗi bước xong khi phần tương ứng của `make test` đạt. B0–B3 ch
 | B5 | Superset | #9 |
 | B6 | OpenMetadata + ingestion (dùng ES đã có từ B2) | #10, đủ #11 |
 
-## 21. Cần chốt
+## 21. Còn mở
 
-1. 🔧 MinIO: ghim bản cuối có image, hay đổi sang S3 khác? Điều kiện bắt buộc là có STS.
-2. 🔧 Kênh nhận cảnh báo (Telegram/Slack/email).
-3. 🔧 Phân chia observability: mình dựng nền + 4 dashboard + cảnh báo cơ bản; xuan_kien mở rộng.
-4. Sau họp 01/12: Kafka EXTERNAL listener, loại DB nguồn, driver JDBC cho NiFi.
+1. Sau buổi họp 01/12: Kafka EXTERNAL listener, loại DB nguồn, driver JDBC cho NiFi.
+2. Để sau: cảnh báo (alerting) và kênh nhận cảnh báo; exporter cho PG, Kafka, NiFi.
