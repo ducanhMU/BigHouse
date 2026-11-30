@@ -4,6 +4,8 @@ Nền tảng Data Lakehouse chạy trên Docker Compose:
 Kafka + NiFi (ingest) · MinIO + Iceberg + Spark + dbt + Trino (lakehouse) · Airflow (điều phối) · Superset (BI) · OpenMetadata (catalog) · Prometheus + Grafana + Elasticsearch (vận hành).
 
 - Đánh giá kiến trúc & lộ trình: [docs/kien-truc-va-phuong-an.md](docs/kien-truc-va-phuong-an.md)
+- Thiết kế hạ tầng core giai đoạn 1: [docs/thiet-ke-ha-tang-core.md](docs/thiet-ke-ha-tang-core.md)
+- Các quyết định: [docs/quyet-dinh/](docs/quyet-dinh/)
 
 ## Trạng thái
 
