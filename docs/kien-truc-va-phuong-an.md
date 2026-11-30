@@ -71,6 +71,20 @@ Toàn bộ chạy ~ 18–22 GB RAM — **vượt máy 16 GB**. Vì vậy chia Co
 
 Máy dev: bật `core` + 1–2 profile đang làm. Môi trường dùng chung cho team: nên là 1 server ≥ 32 GB RAM, 8 vCPU, ≥ 200 GB SSD.
 
+### Server dùng chung của nhóm (khảo sát 30/11/2026)
+
+| Mục | Hiện trạng | Đánh giá |
+|---|---|---|
+| CPU | 8 vCPU (Skylake, 1 thread/core) | Vừa đủ. Spark worker giới hạn 3 core, Trino 2 core để không giành CPU của nhau |
+| RAM | 43 GiB, swap 4 GiB | Bật được toàn bộ profile cùng lúc (~22 GB), còn dư |
+| Đĩa | 279 GB, 1 phân vùng `/` (trống 253 GB) | Đủ giai đoạn 1. Docker chung phân vùng với OS ⇒ **bắt buộc** giới hạn log/retention |
+| OS | Ubuntu 24.04.3, kernel 6.8, giờ UTC | Tốt. Giữ UTC cho server và Airflow; hiển thị giờ VN ở tầng UI |
+| Docker | **Chưa cài**; user chưa có sudo/nhóm docker | Quản trị chạy `scripts/server/cai-docker.sh <user...>` |
+| `vm.max_map_count` | 1048576 | Đã đủ cho Elasticsearch (≥ 262144) |
+| `vm.swappiness` | 60 | Nên hạ về 10 cho Elasticsearch/Kafka (hỏi quản trị) |
+| `ulimit -n` | 1024 | Không đổi máy; đặt `ulimits.nofile=65536` trong compose cho ES/Kafka/NiFi |
+| Mạng | IP nội bộ 192.168.236.10, chỉ mở cổng 22; vào qua ssh (Tailscale) | Giao diện web mở bằng `ssh -L`; dồn về **1 reverse proxy** để mỗi người chỉ cần 1 tunnel |
+
 ## 6. Quy ước kỹ thuật
 
 - Một repo, `docker-compose.yml` gốc dùng `include:` từng file trong `compose/`; cấu hình mỗi dịch vụ ở `services/<tên>/`.
@@ -114,7 +128,7 @@ P0–P2 là xương sống, cần làm trước để team (luu_ly, thu_hien) b�
 
 ## 9. Câu hỏi cần chốt
 
-1. Hệ thống chạy ở đâu: laptop từng người hay 1 server chung? (ảnh hưởng profile & tài nguyên)
+1. ~~Hệ thống chạy ở đâu?~~ **Đã chốt:** server chung của nhóm (xem mục 5).
 2. "Serving system" cụ thể là gì? (xuan_kien)
 3. Metadata-driven: bảng điều khiển trong PG (đề xuất) hay đọc trực tiếp từ OpenMetadata?
 4. DBMS nguồn mẫu là loại gì (PostgreSQL/MySQL/Oracle/SQL Server)? Để dựng container giả lập + driver cho NiFi.
