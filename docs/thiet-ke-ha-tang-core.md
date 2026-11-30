@@ -218,6 +218,7 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 - Catalog:
   - `iceberg`: REST → `http://lakekeeper:8181/catalog`, warehouse `lakehouse`, vended credentials, `fs.native-s3.enabled`, endpoint `${S3_ENDPOINT}`, path-style.
   - `tpch`: dữ liệu mẫu cho bài kiểm.
+  - `ops`: connector PostgreSQL, **chỉ đọc**, trỏ DB `nifi` (bảng `ingest_log`, checkpoint). Dashboard và agent vận hành của chatbot truy vấn tình trạng nạp qua đây.
 - **Bật xác thực mật khẩu ngay từ B1** (file `password.db`). Lý do: không xác thực thì Trino tin mọi tên user client tự khai, nên tài khoản chỉ đọc của chatbot sẽ vô nghĩa; bật sau thì phải sửa mọi client.
   - Chỉ dùng trong network nội bộ, nên giai đoạn 1 cho phép mật khẩu qua HTTP (`http-server.authentication.allow-insecure-over-http=true`). TLS để giai đoạn 2.
   - Phân quyền bằng `rules.json` (file-based access control):
@@ -229,8 +230,9 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
   | Tài khoản cá nhân | Thành viên | Đọc theo vai trò, ghi chỉ `dev_<tên>` ([quy tắc dùng chung §3](quy-tac-dung-chung.md)) |
   | `superset` | Superset | Chỉ đọc `silver`, `gold` |
   | `openmetadata` | OM ingestion | Chỉ đọc metadata |
-  | `serving_ro` | Chatbot | Chỉ `SELECT` `silver`, `gold` (mở thêm theo yêu cầu xuan_kien) |
-  - Resource groups: `etl` ưu tiên cao nhất; mỗi người dùng tối đa 3 query chạy cùng lúc; `serving_ro` tối đa 5 query và có giới hạn bộ nhớ.
+  | `serving_ops` | Agent vận hành của chatbot | Chỉ `SELECT` catalog `ops` |
+  | `serving_user` | Agent dữ liệu của chatbot (dự phòng sau Superset) | Chỉ `SELECT` `gold` |
+  - Resource groups: `etl` ưu tiên cao nhất; mỗi người dùng tối đa 3 query chạy cùng lúc; tài khoản `serving_*` tối đa 5 query và có giới hạn bộ nhớ.
 - Bật `/metrics` (OpenMetrics) cho Prometheus.
 
 ## 9. Spark — engine xử lý

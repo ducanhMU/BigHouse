@@ -140,30 +140,41 @@ Giai đoạn 1: mỗi UI mở một cổng trên `127.0.0.1` của server. Mỗi
 
 Giai đoạn 2: thêm Traefik và SSO Keycloak. Không dùng Apache Knox ([QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md)).
 
-### 3.4 Serving system — chatbot multi-agent
+### 3.4 Serving system — chatbot multi-agent theo vai trò
 
-Chatbot do xuan_kien thiết kế, **tự lo guardrail và phân vai người dùng** ở tầng ứng dụng. Hạ tầng chỉ cấp **tài khoản chỉ đọc** trên từng hệ thống để agent truy cập. Đây là lớp chặn cuối cùng: nếu guardrail lọt, ví dụ LLM sinh ra `DROP TABLE`, chính hệ thống sẽ từ chối.
+Chatbot do xuan_kien thiết kế, **tự lo guardrail và phân quyền theo người dùng**. Mỗi vai trò người hỏi được phục vụ bởi một agent, mỗi agent gọi vào đúng hệ thống của mình:
 
 ```mermaid
 flowchart LR
-  USR["Người dùng"] --> CB["Chatbot multi-agent<br/>guardrail + phân vai<br/>(xuan_kien)"]
-  CB -->|"SQL · serving_ro"| TR["Trino"]
-  CB -->|"MCP · bot chỉ đọc"| OM["OpenMetadata"]
-  CB -->|"PromQL · chỉ đọc sẵn"| PR["Prometheus"]
-  CB -->|"query logs-* · serving_ro"| ES["Elasticsearch"]
-  CB -->|"lịch sử, vector · DB riêng"| PG[("PostgreSQL<br/>DB serving")]
-  CB --> LLM["LLM API bên ngoài"]
+  U1["BA / DA / DS<br/>hỏi về dữ liệu"] --> CB
+  U2["Quản trị<br/>hỏi về hệ thống, job"] --> CB
+  U3["Người dùng thường<br/>hỏi về xu hướng"] --> CB
+  CB["Chatbot multi-agent<br/>guardrail + phân quyền<br/>(xuan_kien)"]
+  CB -->|"agent catalog · MCP"| OM["OpenMetadata"]
+  CB -->|"agent vận hành"| OPS["Prometheus · Elasticsearch (log)<br/>Airflow API · Trino catalog ops"]
+  CB -->|"agent dữ liệu"| SS["Superset API<br/>(dataset đã duyệt)"]
+  CB -.->|"dự phòng: SQL trên gold"| TR["Trino"]
+  CB -->|"lịch sử, vector"| PG[("PostgreSQL<br/>DB serving")]
 ```
 
-| Hệ thống | Tài khoản | Quyền |
-|---|---|---|
-| Trino (lakehouse) | `serving_ro` (mật khẩu) | Chỉ `SELECT`. Phạm vi mặc định `silver`, `gold`; bronze tuỳ xuan_kien. Chặn bằng `rules.json` của Trino |
-| OpenMetadata | bot `serving-bot` | Role Data Consumer (chỉ xem), truy cập qua MCP server có sẵn của OM |
-| Elasticsearch | `serving_ro` | Chỉ đọc `logs-*` |
-| Prometheus | không cần | API vốn chỉ đọc (admin API tắt mặc định); chỉ gọi được trong network Docker |
-| PostgreSQL | `serving` | Đọc/ghi **chỉ DB `serving`** của chatbot (lịch sử chat, vector); không vào DB của app khác |
+Hạ tầng cấp **một tài khoản chỉ đọc cho mỗi agent**, không dùng chung một tài khoản. Nhờ vậy, dù guardrail của chatbot có lọt, agent của vai trò này cũng không với tới được dữ liệu của vai trò khác. Hệ thống tự chặn.
 
-Vì sao Trino phải bật xác thực ngay từ đầu: khi không xác thực, Trino tin mọi tên user client tự khai, nên `rules.json` chặn `serving_ro` sẽ vô nghĩa. Bật xác thực sau sẽ phải sửa mọi client (Superset, dbt, Airflow, OM), nên **bật ngay ở B1**.
+| Agent | Hệ thống | Tài khoản | Quyền |
+|---|---|---|---|
+| Catalog (BA/DA/DS) | OpenMetadata (MCP có sẵn) | bot `serving-catalog-bot` | Data Consumer: xem metadata, lineage, mô tả |
+| Vận hành (quản trị) | Prometheus | — | API vốn chỉ đọc, chỉ gọi trong network |
+| | Elasticsearch | `serving_ops` | Đọc `logs-*` |
+| | Airflow REST API | `serving_ops` | Viewer: trạng thái DAG run, task |
+| | Trino catalog `ops` (đọc bảng `ingest_log`, checkpoint trong DB `nifi`) | `serving_ops` | `SELECT` catalog `ops` |
+| Dữ liệu (người dùng thường) | Superset API | `serving_user` | Gamma, chỉ các dataset/dashboard được chia sẻ; lọc dòng (row level security) nếu cần |
+| | Trino (dự phòng) | `serving_user` | Chỉ `SELECT` `gold` |
+| Chung | PostgreSQL | `serving` | Đọc/ghi riêng DB `serving` |
+
+Đề xuất agent dữ liệu **đi qua Superset trước**: dataset và chart đã được duyệt, số khớp với dashboard người dùng đang xem, và Superset có sẵn phân quyền theo dòng. Để LLM tự viết SQL thẳng vào Trino thì linh hoạt hơn nhưng dễ ra số sai, nên chỉ dùng làm dự phòng, giới hạn trong `gold`.
+
+Trino bật xác thực mật khẩu ngay từ B1. Không xác thực thì Trino tin mọi tên user client tự khai, các quyền ở trên sẽ vô nghĩa.
+
+Danh tính người dùng thật (SSO Keycloak, truyền tới từng hệ thống) để giai đoạn 2. Giai đoạn 1, chatbot tự ánh xạ người dùng sang vai trò.
 
 ### 3.5 OpenMetadata nối vào đâu
 
@@ -305,10 +316,9 @@ Sau core:
 | 6 | **Code đi từ repo lên server thế nào** | Airflow đọc DAG từ thư mục trên server. Nếu mỗi người sửa thẳng trên server thì không ai biết bản nào đang chạy | Server giữ **một bản clone chỉ theo `main`**, tự `git pull` mỗi phút (git-sync). Mọi thay đổi đi qua nhánh, rồi PR, merge là tự lên. **Không sửa file trực tiếp trên server** |
 | 7 | **Hai Airflow** (lakehouse + OM ingestion) | Thêm một bộ dịch vụ phải vận hành, khoảng 2 GB RAM | Giữ như thiết kế ở giai đoạn 1. Nếu thiếu tài nguyên: chạy ingestion OM bằng `ExternalPythonOperator` (venv riêng) trong Airflow chính, đổi lại mất nút chạy ingestion trên UI OM |
 | 8 | **Bảo mật tối thiểu** | Lakekeeper không xác thực trong network; ai có ssh vào server là có toàn quyền | Chấp nhận cho nhóm nội bộ. Trino bật xác thực mật khẩu ngay từ B1 để tài khoản chỉ đọc của chatbot có hiệu lực (mục 3.4) |
-| 9 | **Dữ liệu đi ra LLM bên ngoài** | Chatbot gửi nội dung truy vấn và kết quả cho nhà cung cấp LLM | ✅ Guardrail của chatbot lo (xuan_kien). Hạ tầng giới hạn phạm vi đọc của `serving_ro` bằng `rules.json` |
+| 9 | **Dữ liệu đi ra LLM bên ngoài** | Chatbot gửi nội dung truy vấn và kết quả cho nhà cung cấp LLM | ✅ Guardrail của chatbot lo (xuan_kien). Hạ tầng giới hạn phạm vi đọc của từng agent (mục 3.4) |
 | 10 | **Kafka 1 broker (RF=1), NiFi 1 node** | Hỏng đĩa là mất phần dữ liệu chưa vào lake | Chấp nhận ở giai đoạn 1. Retention 72 giờ cho phép nạp lại |
 | 11 | **Mới giám sát hệ thống, chưa giám sát chất lượng dữ liệu** | Job chạy xanh nhưng dữ liệu có thể sai, thiếu hoặc trễ | Thuộc `data_flow/`: dùng `dbt test` + `source freshness` ngay từ luồng đầu tiên, kết quả lên dashboard Job |
-
 | 12 | **Định dạng message Kafka từ producer chưa có** | NiFi cần biết schema để ghi Iceberg. JSON để NiFi tự đoán schema thì dễ vỡ khi producer đổi trường | 🗣 Giai đoạn 1: JSON, schema khai **cùng topic trong `kafka_topics.yaml`**, NiFi nạp schema đó (AvroSchemaRegistry nội bộ, không thêm service). Giai đoạn 2: Schema Registry (Karapace/Apicurio) |
 | 13 | **Batch từ DBMS là polling, chưa phải CDC** | NiFi chỉ thấy dữ liệu mới theo chu kỳ và theo cột mốc. Bản ghi bị xoá ở nguồn sẽ không được biết | 🗣 Họp xác nhận polling (full/incremental) có đủ không. Cần thời gian thực hoặc bắt được delete thì dùng Debezium (giai đoạn 2) |
 | 14 | **OM là điểm phụ thuộc của ingestion** | OM chết thì NiFi không biết nạp bảng nào | Bản chụp cấu hình trong PG (mục 3.5) |

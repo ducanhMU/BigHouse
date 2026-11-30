@@ -42,16 +42,16 @@ Thành viên mới nhận tài khoản thế nào:
 
 | Hệ thống | duc_anh | thu_hien, luu_ly (data flow) | xuan_kien (giám sát, serving) | Tài khoản dịch vụ |
 |---|---|---|---|---|
-| **Trino** | `admin`: toàn quyền | Tài khoản riêng: đọc mọi namespace; **ghi chỉ `dev_<tên>`** | Tài khoản riêng: đọc `silver`, `gold`; ghi `dev_<tên>` | `etl` (ghi bronze/silver/gold), `superset`, `openmetadata`, `serving_ro` (chỉ `SELECT` silver/gold) |
+| **Trino** | `admin`: toàn quyền | Tài khoản riêng: đọc mọi namespace; **ghi chỉ `dev_<tên>`** | Tài khoản riêng: đọc `silver`, `gold`; ghi `dev_<tên>` | `etl` (ghi bronze/silver/gold), `superset`, `openmetadata`, `serving_ops` (chỉ đọc catalog `ops`), `serving_user` (chỉ `SELECT` gold) |
 | **Airflow** | Admin | **Op**: chạy, dừng, chạy lại DAG; sửa Variables | **Viewer** | — |
 | **NiFi** | Admin, vận hành luồng ingestion (NiFi giai đoạn 1 chỉ có một tài khoản) | Không cần đăng nhập. Theo dõi tình trạng nạp qua bảng `nifi.ingest_log` và dashboard Ingest | — | — |
 | **Superset** | Admin | **Alpha + sql_lab**: tạo dataset, chart, dashboard | **Gamma + sql_lab**: xem, truy vấn | — |
-| **OpenMetadata** | Admin; quản lý tag `Ingest.*` và custom property điều khiển luồng nạp | **Data Steward**: mô tả, glossary, owner cho bảng silver/gold. Muốn nạp thêm bảng thì mở yêu cầu (mục 7) | **Data Consumer**: xem | `nifi-bot` (đọc), `serving-bot` (đọc), `ingestion-bot` |
+| **OpenMetadata** | Admin; quản lý tag `Ingest.*` và custom property điều khiển luồng nạp | **Data Steward**: mô tả, glossary, owner cho bảng silver/gold. Muốn nạp thêm bảng thì mở yêu cầu (mục 7) | **Data Consumer**: xem | `nifi-bot` (đọc), `serving-catalog-bot` (đọc), `ingestion-bot` |
 | **Grafana** | Admin | **Editor** | **Editor**, chủ thư mục dashboard | — |
 | **Kafka UI** | Toàn quyền | **Chỉ xem** (một tài khoản chung). Producer cần topic mới thì mở yêu cầu; topic được khai trong `data_flow/ingestion/kafka_topics.yaml` (duc_anh duyệt) | Chỉ xem | — |
 | **Object storage console** | root | User riêng: đọc `warehouse`; đọc/ghi `landing` | User riêng: đọc `warehouse` | `lakekeeper`, `spark`, `backup` |
 | **PostgreSQL** | `postgres` | Tài khoản riêng: **đọc** DB `nifi` (nhật ký nạp `ingest_log`, checkpoint) | Tài khoản riêng: đọc/ghi DB `serving` | Mỗi app 1 role (thiết kế §5) |
-| **Elasticsearch** (log) | `elastic` | Không cần: xem log qua Grafana | Tài khoản riêng: đọc `logs-*` | `filebeat`, `grafana`, `openmetadata`, `serving_ro` |
+| **Elasticsearch** (log) | `elastic` | Không cần: xem log qua Grafana | Tài khoản riêng: đọc `logs-*` | `filebeat`, `grafana`, `openmetadata`, `serving_ops` |
 | **Lakekeeper** | Toàn quyền | ⚠️ Giai đoạn 1 chưa có xác thực ⇒ **quy ước**: chỉ xem, không tạo/xoá warehouse/namespace qua UI | như bên trái | — |
 | **Spark UI, History, Prometheus** | Xem | Xem | Xem | — |
 
@@ -61,7 +61,7 @@ Server có 8 vCPU và 43 GB RAM, cả nhóm dùng chung.
 
 | Quy tắc | Cụ thể |
 |---|---|
-| Truy vấn Trino theo nhóm ưu tiên (resource groups) | `etl` ưu tiên cao nhất; mỗi người dùng tối đa **3 query chạy cùng lúc**; `serving_ro` tối đa 5 query, giới hạn bộ nhớ mỗi query |
+| Truy vấn Trino theo nhóm ưu tiên (resource groups) | `etl` ưu tiên cao nhất; mỗi người dùng tối đa **3 query chạy cùng lúc**; tài khoản `serving_*` tối đa 5 query, giới hạn bộ nhớ mỗi query |
 | Spark | Mọi job chạy qua Airflow pool `spark` (2 slot) hoặc `lh spark-submit` (mỗi người 1 job cùng lúc) |
 | Job nặng (backfill, xử lý lại lịch sử) | Chạy **00:00–06:00**, báo trước trong nhóm |
 | Namespace `dev_<tên>` | Chỉ để thử. Bảng không đụng tới quá **14 ngày** sẽ bị dọn (báo trước 2 ngày) |
