@@ -25,7 +25,7 @@
 | 5 | "Metadata-driven" | Theo mẫu cụm tham chiếu: **tag + custom property trên OpenMetadata**, NiFi đọc qua REST API | [QĐ-003](quyet-dinh/003-metadata-driven-openmetadata.md) |
 | 6 | Serving system | **Chatbot multi-agent theo vai trò**; hạ tầng cấp điểm truy cập chỉ đọc theo vai trò | mục 3.4 |
 | 7 | Logging | Thêm Filebeat (thu log container) + Kibana | — |
-| 8 | Lối vào UI | Server chỉ mở ssh ⇒ **1 reverse proxy + 1 ssh tunnel** | mục 3.3 |
+| 8 | Lối vào UI | **Traefik theo tên miền con + 1 ssh tunnel**; không dùng Knox; SSO Keycloak ở giai đoạn 2 | mục 3.3, [QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md) |
 
 ### 2.1 Trino và Spark chia việc thế nào
 
@@ -148,7 +148,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   U["Thành viên<br/>laptop"] -->|"ssh -L 8080:localhost:80"| SSH["Server nhóm<br/>chỉ mở cổng ssh"]
-  SSH --> RP["Reverse proxy<br/>cổng 80, chỉ nghe localhost"]
+  SSH --> RP["Traefik<br/>cổng 80, chỉ nghe localhost"]
   RP --> UI1["airflow.localhost"]
   RP --> UI2["nifi.localhost"]
   RP --> UI3["superset.localhost"]
@@ -156,7 +156,7 @@ flowchart LR
   RP --> UI5["grafana / kibana / minio / trino / kafka-ui / openmetadata / lakekeeper .localhost"]
 ```
 
-Trình duyệt tự trỏ `*.localhost` về máy mình, nên mỗi người chỉ cần một tunnel là mở được mọi UI theo tên miền con, không phải nhớ từng cổng.
+Vì sao không dùng Apache Knox: xem [QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md). Trình duyệt tự trỏ `*.localhost` về máy mình, nên mỗi người chỉ cần một tunnel là mở được mọi UI theo tên miền con, không phải nhớ từng cổng.
 
 ### 3.4 Serving system — chatbot multi-agent theo vai trò
 
