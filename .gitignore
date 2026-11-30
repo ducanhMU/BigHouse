@@ -1,0 +1,21 @@
+# Bí mật
+.env
+*.pem
+*.key
+
+# Dữ liệu / log chạy local
+data/
+logs/
+*.log
+
+# Python / dbt
+__pycache__/
+*.pyc
+.venv/
+target/
+dbt_packages/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
