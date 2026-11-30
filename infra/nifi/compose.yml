@@ -57,7 +57,8 @@ services:
     ports:
       - "${BIND_IP}:8444:8443"      # 8443 của host đã dành cho Trino
     healthcheck:
-      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/nifi-api/access/config | grep -q 200"]
+      # 401 = server đã chạy, đòi đăng nhập (NiFi 2.13 không có endpoint ẩn danh)
+      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/nifi-api/access/config | grep -qE '^(200|401)$'"]
       interval: 20s
       timeout: 10s
       retries: 30

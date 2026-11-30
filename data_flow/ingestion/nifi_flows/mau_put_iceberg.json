@@ -1,0 +1,949 @@
+{
+ "flowContents": {
+  "identifier": "2c63f67e-9077-32af-aa7e-3348c162d679",
+  "instanceIdentifier": "2c27b5bd-01a2-1000-75b5-ae106e8332fb",
+  "name": "MAU_PUT_ICEBERG",
+  "comments": "",
+  "position": {
+   "x": 0.0,
+   "y": 0.0
+  },
+  "processGroups": [],
+  "remoteProcessGroups": [],
+  "processors": [
+   {
+    "identifier": "ee47365f-2ea4-36fc-a040-636ad3a28461",
+    "instanceIdentifier": "2c27b881-01a2-1000-1a5e-5547c8f60f0c",
+    "name": "put",
+    "comments": "",
+    "position": {
+     "x": 0.0,
+     "y": 0.0
+    },
+    "type": "org.apache.nifi.processors.iceberg.PutIcebergRecord",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-iceberg-processors-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "Table Name": "poc_nifi",
+     "Iceberg Catalog": "699cfec0-1bfa-3840-b5ea-ba9c27ff6d47",
+     "Record Reader": "a7f47f67-1378-38c8-a63c-c4c2e7848449",
+     "Iceberg Writer": "f28e9f1b-20ea-3550-9fa6-65d58ec3afb3",
+     "Namespace": "bronze"
+    },
+    "propertyDescriptors": {
+     "Table Name": {
+      "name": "Table Name",
+      "displayName": "Table Name",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Iceberg Catalog": {
+      "name": "Iceberg Catalog",
+      "displayName": "Iceberg Catalog",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Record Reader": {
+      "name": "Record Reader",
+      "displayName": "Record Reader",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Iceberg Writer": {
+      "name": "Iceberg Writer",
+      "displayName": "Iceberg Writer",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Namespace": {
+      "name": "Namespace",
+      "displayName": "Namespace",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     }
+    },
+    "style": {},
+    "schedulingPeriod": "0 sec",
+    "schedulingStrategy": "TIMER_DRIVEN",
+    "executionNode": "ALL",
+    "penaltyDuration": "30 sec",
+    "yieldDuration": "1 sec",
+    "bulletinLevel": "WARN",
+    "runDurationMillis": 0,
+    "concurrentlySchedulableTaskCount": 1,
+    "autoTerminatedRelationships": [],
+    "scheduledState": "ENABLED",
+    "retryCount": 10,
+    "retriedRelationships": [],
+    "backoffMechanism": "PENALIZE_FLOWFILE",
+    "maxBackoffPeriod": "10 mins",
+    "componentType": "PROCESSOR",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "a62cc0a9-2b77-3c9b-bf83-c3bdf09a161d",
+    "instanceIdentifier": "2c281b78-01a2-1000-3fb8-38a832bd3902",
+    "name": "fail",
+    "comments": "",
+    "position": {
+     "x": 300.0,
+     "y": 200.0
+    },
+    "type": "org.apache.nifi.processors.standard.LogAttribute",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-standard-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "Log FlowFile Properties": "true",
+     "Log Level": "info",
+     "Attributes to Ignore": null,
+     "Attributes to Log": null,
+     "Attributes to Ignore Regular Expression": null,
+     "Output Format": "Line per Attribute",
+     "Log Payload": "false",
+     "Log Prefix": null,
+     "Character Set": "UTF-8",
+     "Attributes to Log Regular Expression": ".*"
+    },
+    "propertyDescriptors": {
+     "Log FlowFile Properties": {
+      "name": "Log FlowFile Properties",
+      "displayName": "Log FlowFile Properties",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Log Level": {
+      "name": "Log Level",
+      "displayName": "Log Level",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Ignore": {
+      "name": "Attributes to Ignore",
+      "displayName": "Attributes to Ignore",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Log": {
+      "name": "Attributes to Log",
+      "displayName": "Attributes to Log",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Ignore Regular Expression": {
+      "name": "Attributes to Ignore Regular Expression",
+      "displayName": "Attributes to Ignore Regular Expression",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Output Format": {
+      "name": "Output Format",
+      "displayName": "Output Format",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Log Payload": {
+      "name": "Log Payload",
+      "displayName": "Log Payload",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Log Prefix": {
+      "name": "Log Prefix",
+      "displayName": "Log Prefix",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Character Set": {
+      "name": "Character Set",
+      "displayName": "Character Set",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Log Regular Expression": {
+      "name": "Attributes to Log Regular Expression",
+      "displayName": "Attributes to Log Regular Expression",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     }
+    },
+    "style": {},
+    "schedulingPeriod": "0 sec",
+    "schedulingStrategy": "TIMER_DRIVEN",
+    "executionNode": "ALL",
+    "penaltyDuration": "30 sec",
+    "yieldDuration": "1 sec",
+    "bulletinLevel": "WARN",
+    "runDurationMillis": 25,
+    "concurrentlySchedulableTaskCount": 1,
+    "autoTerminatedRelationships": [
+     "success"
+    ],
+    "scheduledState": "ENABLED",
+    "retryCount": 10,
+    "retriedRelationships": [],
+    "backoffMechanism": "PENALIZE_FLOWFILE",
+    "maxBackoffPeriod": "10 mins",
+    "componentType": "PROCESSOR",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "53854128-2560-3611-866f-142bcdac1b2c",
+    "instanceIdentifier": "2c281b40-01a2-1000-1b86-2d8fef13330b",
+    "name": "ok",
+    "comments": "",
+    "position": {
+     "x": -300.0,
+     "y": 200.0
+    },
+    "type": "org.apache.nifi.processors.standard.LogAttribute",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-standard-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "Log FlowFile Properties": "true",
+     "Log Level": "info",
+     "Attributes to Ignore": null,
+     "Attributes to Log": null,
+     "Attributes to Ignore Regular Expression": null,
+     "Output Format": "Line per Attribute",
+     "Log Payload": "false",
+     "Log Prefix": null,
+     "Character Set": "UTF-8",
+     "Attributes to Log Regular Expression": ".*"
+    },
+    "propertyDescriptors": {
+     "Log FlowFile Properties": {
+      "name": "Log FlowFile Properties",
+      "displayName": "Log FlowFile Properties",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Log Level": {
+      "name": "Log Level",
+      "displayName": "Log Level",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Ignore": {
+      "name": "Attributes to Ignore",
+      "displayName": "Attributes to Ignore",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Log": {
+      "name": "Attributes to Log",
+      "displayName": "Attributes to Log",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Ignore Regular Expression": {
+      "name": "Attributes to Ignore Regular Expression",
+      "displayName": "Attributes to Ignore Regular Expression",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Output Format": {
+      "name": "Output Format",
+      "displayName": "Output Format",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Log Payload": {
+      "name": "Log Payload",
+      "displayName": "Log Payload",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Log Prefix": {
+      "name": "Log Prefix",
+      "displayName": "Log Prefix",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Character Set": {
+      "name": "Character Set",
+      "displayName": "Character Set",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Attributes to Log Regular Expression": {
+      "name": "Attributes to Log Regular Expression",
+      "displayName": "Attributes to Log Regular Expression",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     }
+    },
+    "style": {},
+    "schedulingPeriod": "0 sec",
+    "schedulingStrategy": "TIMER_DRIVEN",
+    "executionNode": "ALL",
+    "penaltyDuration": "30 sec",
+    "yieldDuration": "1 sec",
+    "bulletinLevel": "WARN",
+    "runDurationMillis": 25,
+    "concurrentlySchedulableTaskCount": 1,
+    "autoTerminatedRelationships": [
+     "success"
+    ],
+    "scheduledState": "ENABLED",
+    "retryCount": 10,
+    "retriedRelationships": [],
+    "backoffMechanism": "PENALIZE_FLOWFILE",
+    "maxBackoffPeriod": "10 mins",
+    "componentType": "PROCESSOR",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "38877abb-d128-3649-8b66-bce15115a4cb",
+    "instanceIdentifier": "2c281b02-01a2-1000-f6bc-21090d2e1c98",
+    "name": "gen",
+    "comments": "",
+    "position": {
+     "x": 0.0,
+     "y": -200.0
+    },
+    "type": "org.apache.nifi.processors.standard.GenerateFlowFile",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-standard-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "File Size": "0B",
+     "Batch Size": "1",
+     "Unique FlowFiles": "false",
+     "Mime Type": null,
+     "mime.type": "application/json",
+     "Custom Text": "[{\"id\":1,\"name\":\"a\",\"amount\":1.5},{\"id\":2,\"name\":\"b\",\"amount\":2.5},{\"id\":3,\"name\":\"c\",\"amount\":3.5}]",
+     "Character Set": "UTF-8",
+     "Data Format": "Text"
+    },
+    "propertyDescriptors": {
+     "File Size": {
+      "name": "File Size",
+      "displayName": "File Size",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Batch Size": {
+      "name": "Batch Size",
+      "displayName": "Batch Size",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Unique FlowFiles": {
+      "name": "Unique FlowFiles",
+      "displayName": "Unique FlowFiles",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Mime Type": {
+      "name": "Mime Type",
+      "displayName": "Mime Type",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "mime.type": {
+      "name": "mime.type",
+      "displayName": "mime.type",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": true
+     },
+     "Custom Text": {
+      "name": "Custom Text",
+      "displayName": "Custom Text",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Character Set": {
+      "name": "Character Set",
+      "displayName": "Character Set",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Data Format": {
+      "name": "Data Format",
+      "displayName": "Data Format",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     }
+    },
+    "style": {},
+    "schedulingPeriod": "1 min",
+    "schedulingStrategy": "TIMER_DRIVEN",
+    "executionNode": "ALL",
+    "penaltyDuration": "30 sec",
+    "yieldDuration": "1 sec",
+    "bulletinLevel": "WARN",
+    "runDurationMillis": 0,
+    "concurrentlySchedulableTaskCount": 1,
+    "autoTerminatedRelationships": [],
+    "scheduledState": "ENABLED",
+    "retryCount": 10,
+    "retriedRelationships": [],
+    "backoffMechanism": "PENALIZE_FLOWFILE",
+    "maxBackoffPeriod": "10 mins",
+    "componentType": "PROCESSOR",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   }
+  ],
+  "inputPorts": [],
+  "outputPorts": [],
+  "connections": [
+   {
+    "identifier": "431e864b-73d4-3b40-b623-3b64c643b039",
+    "instanceIdentifier": "2c281c26-01a2-1000-3d2d-236d2d1c24b8",
+    "source": {
+     "id": "ee47365f-2ea4-36fc-a040-636ad3a28461",
+     "type": "PROCESSOR",
+     "groupId": "2c63f67e-9077-32af-aa7e-3348c162d679",
+     "name": "put",
+     "comments": "",
+     "instanceIdentifier": "2c27b881-01a2-1000-1a5e-5547c8f60f0c"
+    },
+    "destination": {
+     "id": "a62cc0a9-2b77-3c9b-bf83-c3bdf09a161d",
+     "type": "PROCESSOR",
+     "groupId": "2c63f67e-9077-32af-aa7e-3348c162d679",
+     "name": "fail",
+     "comments": "",
+     "instanceIdentifier": "2c281b78-01a2-1000-3fb8-38a832bd3902"
+    },
+    "labelIndex": 1,
+    "zIndex": 0,
+    "selectedRelationships": [
+     "failure"
+    ],
+    "backPressureObjectThreshold": 10000,
+    "backPressureDataSizeThreshold": "1 GB",
+    "flowFileExpiration": "0 sec",
+    "prioritizers": [],
+    "bends": [],
+    "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+    "loadBalanceCompression": "DO_NOT_COMPRESS",
+    "componentType": "CONNECTION",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "569bf981-db2e-3b4d-90b5-be640d1e68db",
+    "instanceIdentifier": "2c281b9b-01a2-1000-55de-5225a0f8f323",
+    "source": {
+     "id": "38877abb-d128-3649-8b66-bce15115a4cb",
+     "type": "PROCESSOR",
+     "groupId": "2c63f67e-9077-32af-aa7e-3348c162d679",
+     "name": "gen",
+     "comments": "",
+     "instanceIdentifier": "2c281b02-01a2-1000-f6bc-21090d2e1c98"
+    },
+    "destination": {
+     "id": "ee47365f-2ea4-36fc-a040-636ad3a28461",
+     "type": "PROCESSOR",
+     "groupId": "2c63f67e-9077-32af-aa7e-3348c162d679",
+     "name": "put",
+     "comments": "",
+     "instanceIdentifier": "2c27b881-01a2-1000-1a5e-5547c8f60f0c"
+    },
+    "labelIndex": 1,
+    "zIndex": 0,
+    "selectedRelationships": [
+     "success"
+    ],
+    "backPressureObjectThreshold": 10000,
+    "backPressureDataSizeThreshold": "1 GB",
+    "flowFileExpiration": "0 sec",
+    "prioritizers": [],
+    "bends": [],
+    "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+    "loadBalanceCompression": "DO_NOT_COMPRESS",
+    "componentType": "CONNECTION",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "e6cb951b-025d-399a-babd-8bcd55f69fcc",
+    "instanceIdentifier": "2c281c01-01a2-1000-e29b-a132c4b7ac94",
+    "source": {
+     "id": "ee47365f-2ea4-36fc-a040-636ad3a28461",
+     "type": "PROCESSOR",
+     "groupId": "2c63f67e-9077-32af-aa7e-3348c162d679",
+     "name": "put",
+     "comments": "",
+     "instanceIdentifier": "2c27b881-01a2-1000-1a5e-5547c8f60f0c"
+    },
+    "destination": {
+     "id": "53854128-2560-3611-866f-142bcdac1b2c",
+     "type": "PROCESSOR",
+     "groupId": "2c63f67e-9077-32af-aa7e-3348c162d679",
+     "name": "ok",
+     "comments": "",
+     "instanceIdentifier": "2c281b40-01a2-1000-1b86-2d8fef13330b"
+    },
+    "labelIndex": 1,
+    "zIndex": 0,
+    "selectedRelationships": [
+     "success"
+    ],
+    "backPressureObjectThreshold": 10000,
+    "backPressureDataSizeThreshold": "1 GB",
+    "flowFileExpiration": "0 sec",
+    "prioritizers": [],
+    "bends": [],
+    "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+    "loadBalanceCompression": "DO_NOT_COMPRESS",
+    "componentType": "CONNECTION",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   }
+  ],
+  "labels": [],
+  "funnels": [],
+  "controllerServices": [
+   {
+    "identifier": "0f055311-c097-3787-a1db-c4beebf9b062",
+    "instanceIdentifier": "2c27b67a-01a2-1000-ba9e-c207734d61a2",
+    "name": "s3io",
+    "comments": "",
+    "type": "org.apache.nifi.services.iceberg.aws.S3IcebergFileIOProvider",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-iceberg-aws-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "Storage Class": "STANDARD",
+     "Authentication Strategy": "VENDED_CREDENTIALS",
+     "Path Style Access": "true",
+     "Endpoint URL": "http://object-storage:9000",
+     "Client Region": "us-east-1"
+    },
+    "propertyDescriptors": {
+     "Storage Class": {
+      "name": "Storage Class",
+      "displayName": "Storage Class",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Authentication Strategy": {
+      "name": "Authentication Strategy",
+      "displayName": "Authentication Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Session Token": {
+      "name": "Session Token",
+      "displayName": "Session Token",
+      "identifiesControllerService": false,
+      "sensitive": true,
+      "dynamic": false
+     },
+     "Path Style Access": {
+      "name": "Path Style Access",
+      "displayName": "Path Style Access",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Access Key ID": {
+      "name": "Access Key ID",
+      "displayName": "Access Key ID",
+      "identifiesControllerService": false,
+      "sensitive": true,
+      "dynamic": false
+     },
+     "Endpoint URL": {
+      "name": "Endpoint URL",
+      "displayName": "Endpoint URL",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Client Region": {
+      "name": "Client Region",
+      "displayName": "Client Region",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Secret Access Key": {
+      "name": "Secret Access Key",
+      "displayName": "Secret Access Key",
+      "identifiesControllerService": false,
+      "sensitive": true,
+      "dynamic": false
+     }
+    },
+    "controllerServiceApis": [
+     {
+      "type": "org.apache.nifi.services.iceberg.IcebergFileIOProvider",
+      "bundle": {
+       "group": "org.apache.nifi",
+       "artifact": "nifi-iceberg-service-api-nar",
+       "version": "2.13.0"
+      }
+     }
+    ],
+    "scheduledState": "DISABLED",
+    "bulletinLevel": "WARN",
+    "componentType": "CONTROLLER_SERVICE",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "a7f47f67-1378-38c8-a63c-c4c2e7848449",
+    "instanceIdentifier": "2c2810ce-01a2-1000-ae5b-4052d0b2c628",
+    "name": "json",
+    "comments": "",
+    "type": "org.apache.nifi.json.JsonTreeReader",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-record-serialization-services-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "Schema Branch": null,
+     "Schema Reference Reader": null,
+     "Schema Text": "{\"type\": \"record\", \"name\": \"poc\", \"fields\": [{\"name\": \"id\", \"type\": \"long\"}, {\"name\": \"name\", \"type\": [\"null\", \"string\"]}, {\"name\": \"amount\", \"type\": [\"null\", \"double\"]}]}",
+     "Starting Field Name": null,
+     "Max String Length": "20 MB",
+     "Schema Inference Cache": null,
+     "Starting Field Strategy": "ROOT_NODE",
+     "Schema Registry": null,
+     "Schema Access Strategy": "schema-text-property",
+     "Schema Name": "${schema.name}",
+     "Timestamp Format": null,
+     "Date Format": null,
+     "Schema Application Strategy": "SELECTED_PART",
+     "Schema Version": null,
+     "Time Format": null,
+     "Parsing Strategy": "STANDARD"
+    },
+    "propertyDescriptors": {
+     "Schema Branch": {
+      "name": "Schema Branch",
+      "displayName": "Schema Branch",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Reference Reader": {
+      "name": "Schema Reference Reader",
+      "displayName": "Schema Reference Reader",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Text": {
+      "name": "Schema Text",
+      "displayName": "Schema Text",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Starting Field Name": {
+      "name": "Starting Field Name",
+      "displayName": "Starting Field Name",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Max String Length": {
+      "name": "Max String Length",
+      "displayName": "Max String Length",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Inference Cache": {
+      "name": "Schema Inference Cache",
+      "displayName": "Schema Inference Cache",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Starting Field Strategy": {
+      "name": "Starting Field Strategy",
+      "displayName": "Starting Field Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Registry": {
+      "name": "Schema Registry",
+      "displayName": "Schema Registry",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Access Strategy": {
+      "name": "Schema Access Strategy",
+      "displayName": "Schema Access Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Name": {
+      "name": "Schema Name",
+      "displayName": "Schema Name",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Timestamp Format": {
+      "name": "Timestamp Format",
+      "displayName": "Timestamp Format",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Date Format": {
+      "name": "Date Format",
+      "displayName": "Date Format",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Application Strategy": {
+      "name": "Schema Application Strategy",
+      "displayName": "Schema Application Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Schema Version": {
+      "name": "Schema Version",
+      "displayName": "Schema Version",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Time Format": {
+      "name": "Time Format",
+      "displayName": "Time Format",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Parsing Strategy": {
+      "name": "Parsing Strategy",
+      "displayName": "Parsing Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     }
+    },
+    "controllerServiceApis": [
+     {
+      "type": "org.apache.nifi.serialization.RecordReaderFactory",
+      "bundle": {
+       "group": "org.apache.nifi",
+       "artifact": "nifi-standard-services-api-nar",
+       "version": "2.13.0"
+      }
+     }
+    ],
+    "scheduledState": "DISABLED",
+    "bulletinLevel": "WARN",
+    "componentType": "CONTROLLER_SERVICE",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "699cfec0-1bfa-3840-b5ea-ba9c27ff6d47",
+    "instanceIdentifier": "2c27b780-01a2-1000-1df4-b7038ddb96e4",
+    "name": "cat",
+    "comments": "",
+    "type": "org.apache.nifi.services.iceberg.catalog.RESTIcebergCatalog",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-iceberg-rest-catalog-nar",
+     "version": "2.13.0"
+    },
+    "properties": {
+     "Access Delegation Strategy": "vended-credentials",
+     "File IO Provider": "0f055311-c097-3787-a1db-c4beebf9b062",
+     "Authentication Strategy": "BEARER",
+     "Access Token Scopes": "catalog",
+     "Catalog URI": "http://lakekeeper:8181/catalog",
+     "Authorization Server URI": null,
+     "Warehouse Location": "lakehouse",
+     "Authorization Grant Type": "CLIENT_CREDENTIALS"
+    },
+    "propertyDescriptors": {
+     "Access Delegation Strategy": {
+      "name": "Access Delegation Strategy",
+      "displayName": "Access Delegation Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "File IO Provider": {
+      "name": "File IO Provider",
+      "displayName": "File IO Provider",
+      "identifiesControllerService": true,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Authentication Strategy": {
+      "name": "Authentication Strategy",
+      "displayName": "Authentication Strategy",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Client ID": {
+      "name": "Client ID",
+      "displayName": "Client ID",
+      "identifiesControllerService": false,
+      "sensitive": true,
+      "dynamic": false
+     },
+     "Access Token Scopes": {
+      "name": "Access Token Scopes",
+      "displayName": "Access Token Scopes",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Bearer Token": {
+      "name": "Bearer Token",
+      "displayName": "Bearer Token",
+      "identifiesControllerService": false,
+      "sensitive": true,
+      "dynamic": false
+     },
+     "Catalog URI": {
+      "name": "Catalog URI",
+      "displayName": "Catalog URI",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Authorization Server URI": {
+      "name": "Authorization Server URI",
+      "displayName": "Authorization Server URI",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Warehouse Location": {
+      "name": "Warehouse Location",
+      "displayName": "Warehouse Location",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     },
+     "Client Secret": {
+      "name": "Client Secret",
+      "displayName": "Client Secret",
+      "identifiesControllerService": false,
+      "sensitive": true,
+      "dynamic": false
+     },
+     "Authorization Grant Type": {
+      "name": "Authorization Grant Type",
+      "displayName": "Authorization Grant Type",
+      "identifiesControllerService": false,
+      "sensitive": false,
+      "dynamic": false
+     }
+    },
+    "controllerServiceApis": [
+     {
+      "type": "org.apache.nifi.services.iceberg.IcebergCatalog",
+      "bundle": {
+       "group": "org.apache.nifi",
+       "artifact": "nifi-iceberg-service-api-nar",
+       "version": "2.13.0"
+      }
+     }
+    ],
+    "scheduledState": "DISABLED",
+    "bulletinLevel": "WARN",
+    "componentType": "CONTROLLER_SERVICE",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   },
+   {
+    "identifier": "f28e9f1b-20ea-3550-9fa6-65d58ec3afb3",
+    "instanceIdentifier": "2c27b7e1-01a2-1000-0eb4-aef3a1771ad8",
+    "name": "pw",
+    "comments": "",
+    "type": "org.apache.nifi.services.iceberg.parquet.ParquetIcebergWriter",
+    "bundle": {
+     "group": "org.apache.nifi",
+     "artifact": "nifi-iceberg-parquet-writer-nar",
+     "version": "2.13.0"
+    },
+    "properties": {},
+    "propertyDescriptors": {},
+    "controllerServiceApis": [
+     {
+      "type": "org.apache.nifi.services.iceberg.IcebergWriter",
+      "bundle": {
+       "group": "org.apache.nifi",
+       "artifact": "nifi-iceberg-service-api-nar",
+       "version": "2.13.0"
+      }
+     }
+    ],
+    "scheduledState": "DISABLED",
+    "bulletinLevel": "WARN",
+    "componentType": "CONTROLLER_SERVICE",
+    "groupIdentifier": "2c63f67e-9077-32af-aa7e-3348c162d679"
+   }
+  ],
+  "defaultFlowFileExpiration": "0 sec",
+  "defaultBackPressureObjectThreshold": 10000,
+  "defaultBackPressureDataSizeThreshold": "1 GB",
+  "scheduledState": "ENABLED",
+  "executionEngine": "INHERITED",
+  "maxConcurrentTasks": 1,
+  "statelessFlowTimeout": "1 min",
+  "flowFileConcurrency": "UNBOUNDED",
+  "flowFileOutboundPolicy": "STREAM_WHEN_AVAILABLE",
+  "componentType": "PROCESS_GROUP"
+ },
+ "externalControllerServices": {},
+ "parameterContexts": {},
+ "flowEncodingVersion": "1.0",
+ "parameterProviders": {},
+ "latest": false
+}
