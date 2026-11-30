@@ -165,6 +165,50 @@ flowchart LR
 
 Vì sao Trino phải bật xác thực ngay từ đầu: khi không xác thực, Trino tin mọi tên user client tự khai, nên `rules.json` chặn `serving_ro` sẽ vô nghĩa. Bật xác thực sau sẽ phải sửa mọi client (Superset, dbt, Airflow, OM), nên **bật ngay ở B1**.
 
+### 3.5 OpenMetadata nối vào đâu
+
+```mermaid
+flowchart LR
+  subgraph PULL["OM ingestion kéo metadata từ"]
+    SRCDB[("DB nguồn")]
+    TR["Trino<br/>bảng bronze/silver/gold"]
+    KF["Kafka<br/>topic"]
+    NF["NiFi<br/>luồng"]
+    AF["Airflow<br/>DAG"]
+    SS["Superset<br/>dashboard"]
+    DBT["dbt<br/>manifest → lineage"]
+  end
+  OM["OpenMetadata"]
+  SRCDB --> OM
+  TR --> OM
+  KF -.-> OM
+  NF -.-> OM
+  AF -.-> OM
+  SS -.-> OM
+  DBT -.-> OM
+  OM -->|"danh sách bảng cần nạp<br/>(tag + custom property)"| NFR["NiFi"]
+  NFR -->|"kết quả nạp<br/>(Activity Feed)"| OM
+  OM -->|MCP, chỉ đọc| CB["Chatbot"]
+  OM --> PG[("PostgreSQL<br/>openmetadata, om_airflow")]
+  OM --> ES[("Elasticsearch")]
+```
+
+| OM làm gì | Thiếu OM thì sao |
+|---|---|
+| **Bộ điều khiển ingestion**: tag và custom property trên bảng nguồn quyết định bảng nào được nạp, nạp thế nào ([QĐ-003](quyet-dinh/003-metadata-driven-openmetadata.md)) | Phải tự dựng bảng điều khiển trong PG và giao diện để sửa nó |
+| **Catalog + lineage** cho cả nhóm: nguồn → bronze → silver → gold → dashboard | Mỗi người phải hỏi nhau bảng nào ở đâu, từ đâu ra |
+| **Nguồn tri thức cho chatbot** qua MCP: bảng nào có gì, ý nghĩa cột, ai sở hữu | Agent catalog không có gì để đọc |
+
+**Giữ OM**, nhưng giai đoạn 1 chỉ bật những connector cần thiết:
+- **Bắt buộc:** DB nguồn (để gắn tag điều khiển luồng nạp) và Trino (bảng lakehouse).
+- **Thêm khi luồng chạy:** Kafka, NiFi, Airflow, Superset, dbt (lineage).
+- **Không bật:** profiler, data quality (chạy truy vấn thật lên nguồn).
+
+Chi phí khoảng 4 GB RAM cho OM server + Airflow ingestion, cộng ES (dùng chung với log).
+
+**Rủi ro khi đặt OM làm bộ điều khiển:** OM chết thì NiFi không lấy được danh sách bảng, ingestion dừng theo.
+⇒ Mỗi lần đọc OM thành công, NiFi ghi **bản chụp cấu hình** vào PG (`nifi.ingest_config_snapshot`). Lần sau OM không trả lời thì dùng bản chụp gần nhất và ghi cảnh báo vào `ingest_log`. Như vậy OM trục trặc không làm dừng việc nạp dữ liệu.
+
 ## 4. Dùng chung (reuse) thành phần
 
 | Thành phần | Dùng chung cho | Giai đoạn 1 | Lưu ý / khi nào tách |
@@ -264,5 +308,11 @@ Sau core:
 | 9 | **Dữ liệu đi ra LLM bên ngoài** | Chatbot gửi nội dung truy vấn và kết quả cho nhà cung cấp LLM | ✅ Guardrail của chatbot lo (xuan_kien). Hạ tầng giới hạn phạm vi đọc của `serving_ro` bằng `rules.json` |
 | 10 | **Kafka 1 broker (RF=1), NiFi 1 node** | Hỏng đĩa là mất phần dữ liệu chưa vào lake | Chấp nhận ở giai đoạn 1. Retention 72 giờ cho phép nạp lại |
 | 11 | **Mới giám sát hệ thống, chưa giám sát chất lượng dữ liệu** | Job chạy xanh nhưng dữ liệu có thể sai, thiếu hoặc trễ | Thuộc `data_flow/`: dùng `dbt test` + `source freshness` ngay từ luồng đầu tiên, kết quả lên dashboard Job |
+
+| 12 | **Định dạng message Kafka từ producer chưa có** | NiFi cần biết schema để ghi Iceberg. JSON để NiFi tự đoán schema thì dễ vỡ khi producer đổi trường | 🗣 Giai đoạn 1: JSON, schema khai **cùng topic trong `kafka_topics.yaml`**, NiFi nạp schema đó (AvroSchemaRegistry nội bộ, không thêm service). Giai đoạn 2: Schema Registry (Karapace/Apicurio) |
+| 13 | **Batch từ DBMS là polling, chưa phải CDC** | NiFi chỉ thấy dữ liệu mới theo chu kỳ và theo cột mốc. Bản ghi bị xoá ở nguồn sẽ không được biết | 🗣 Họp xác nhận polling (full/incremental) có đủ không. Cần thời gian thực hoặc bắt được delete thì dùng Debezium (giai đoạn 2) |
+| 14 | **OM là điểm phụ thuộc của ingestion** | OM chết thì NiFi không biết nạp bảng nào | Bản chụp cấu hình trong PG (mục 3.5) |
+| 15 | **NiFi gọi Airflow** để phát Asset event | Airflow 3 dùng JWT: phải lấy token trước, token hết hạn thì phải lấy lại | Tạo user dịch vụ `nifi` trong Airflow (quyền chỉ phát Asset event). Flow lấy token mới trước mỗi lần gọi. Kiểm ở B3 |
+| 16 | **Ghi đồng thời vào cùng bảng Iceberg** | NiFi append bronze trong lúc Spark compaction viết lại cùng bảng ⇒ commit có thể xung đột | Iceberg tự thử lại commit. Compaction xếp giờ thấp điểm, bật `partial-progress` |
 
 🗣 = mang ra buổi họp 01/12.

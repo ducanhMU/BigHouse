@@ -65,5 +65,5 @@ Nhóm lakehouse cần thêm bảng hoặc đổi chế độ nạp thì mở iss
 ## Phần hạ tầng (duc_anh) chuẩn bị
 
 - OpenMetadata: bot `nifi-bot` chỉ đọc; tạo sẵn classification `Ingest` và các custom property trên `table` (script khởi tạo, chạy lại không tạo trùng).
-- PostgreSQL: DB `nifi` (bảng `ingest_checkpoint`, nhật ký).
+- PostgreSQL: DB `nifi` gồm bảng `ingest_checkpoint`, `ingest_log`, và `ingest_config_snapshot`. Bảng snapshot là bản chụp cấu hình đọc từ OM lần gần nhất: OM không trả lời thì NiFi dùng bản này, ingestion không dừng.
 - NiFi: controller service dùng chung (`DBCPConnectionPoolLookup`, `RESTIcebergCatalog`, reader/writer), driver JDBC đặt trong volume `/opt/nifi/jdbc` (không symlink), và một **template luồng mẫu** chạy được với DB nguồn mẫu.
