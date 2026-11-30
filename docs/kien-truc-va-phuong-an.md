@@ -257,3 +257,21 @@ Sau core:
 2. ~~"Serving system" là gì?~~ **Đã chốt:** chatbot multi-agent theo vai trò (mục 3.4). Còn cần xuan_kien chốt: danh sách vai trò, nhà cung cấp LLM.
 3. ~~Metadata-driven làm thế nào?~~ **Đã chốt:** theo OpenMetadata ([QĐ-003](quyet-dinh/003-metadata-driven-openmetadata.md)).
 4. DBMS nguồn mẫu là loại gì (PostgreSQL/MySQL/Oracle/SQL Server)? Để dựng container giả lập + driver cho NiFi.
+
+## 10. Rà soát kiến trúc đề xuất — điểm cần cân nhắc (30/11/2026)
+
+| # | Điểm | Vì sao đáng lo | Xử lý |
+|---|---|---|---|
+| 1 | **Chuỗi NiFi → Lakekeeper (vended credentials) → Silo (STS)** | Ba thành phần còn mới nối với nhau. Đây là chỗ dễ gãy nhất của cả kiến trúc (bug endpoint S3 của NiFi, STS của fork) | **Làm POC ngay ở B1** bằng một container NiFi tạm, không đợi đến B4. Gãy thì biết sớm để chuyển sang phương án dự phòng (QĐ-002, QĐ-006) |
+| 2 | **PostgreSQL là điểm chết chung** | PG dừng ⇒ Lakekeeper dừng (mất toàn bộ catalog Iceberg), Airflow, Superset, OM dừng theo | Chấp nhận ở giai đoạn 1. Bù lại: `restart: unless-stopped`, healthcheck, dump hằng ngày. HA (Patroni) để giai đoạn 2 |
+| 3 | **Sao lưu nằm cùng máy thì không phải sao lưu** | Bucket `backup` nằm chung đĩa với dữ liệu: hỏng đĩa hay mất server là mất cả hai | Cần **một đích ngoài server** cho `pg_dump`, `.env`, `secrets/` và export flow NiFi. 🗣 Hỏi nhóm: dùng chỗ nào? |
+| 4 | **Dung lượng đĩa** | 253 GB trống, dùng chung cho OS, image (~30–40 GB), Iceberg, Kafka, ES. Dữ liệu thật chưa biết là bao nhiêu | Ước lượng sau khi chốt dữ liệu: dung lượng nguồn × số bản (bronze + silver + gold + snapshot). Vượt ~150 GB thì xin thêm đĩa. 🗣 |
+| 5 | **Môi trường dùng chung, dễ dẫm chân nhau** | Một người `make clean` là mất dữ liệu cả nhóm; job nặng của một người làm chậm người khác; thử nghiệm và luồng thật chung một chỗ | Chỉ người làm hạ tầng chạy `down`/`clean` (`make clean` đòi gõ xác nhận). Namespace thử nghiệm riêng (`dev_<tên>` trong Iceberg, dbt `target` theo người). Tiền tố tên DAG. Airflow pool giới hạn Spark. 🗣 |
+| 6 | **Code đi từ repo lên server thế nào** | Airflow đọc DAG từ thư mục trên server. Nếu mỗi người sửa thẳng trên server thì không ai biết bản nào đang chạy | Server giữ **một bản clone chỉ theo `main`**, tự `git pull` mỗi phút (git-sync). Mọi thay đổi đi qua nhánh, rồi PR, merge là tự lên. **Không sửa file trực tiếp trên server** |
+| 7 | **Hai Airflow** (lakehouse + OM ingestion) | Thêm một bộ dịch vụ phải vận hành, khoảng 2 GB RAM | Giữ như thiết kế ở giai đoạn 1. Nếu thiếu tài nguyên: chạy ingestion OM bằng `ExternalPythonOperator` (venv riêng) trong Airflow chính, đổi lại mất nút chạy ingestion trên UI OM |
+| 8 | **Bảo mật tối thiểu** | Lakekeeper, Trino, ES không xác thực trong network: ai có ssh vào server là có toàn quyền dữ liệu | Chấp nhận cho nhóm nội bộ. **Trước khi chatbot nối vào** phải bật xác thực Trino + `rules.json` theo vai trò, vì phân quyền theo vai trò chỉ có nghĩa khi engine biết ai đang hỏi |
+| 9 | **Dữ liệu đi ra LLM bên ngoài** | Chatbot gửi nội dung truy vấn và kết quả cho nhà cung cấp LLM | 🗣 Thống nhất loại dữ liệu nào được phép đưa cho chatbot, sau khi chốt dữ liệu |
+| 10 | **Kafka 1 broker (RF=1), NiFi 1 node** | Hỏng đĩa là mất phần dữ liệu chưa vào lake | Chấp nhận ở giai đoạn 1. Retention 72 giờ cho phép nạp lại |
+| 11 | **Mới giám sát hệ thống, chưa giám sát chất lượng dữ liệu** | Job chạy xanh nhưng dữ liệu có thể sai, thiếu hoặc trễ | Thuộc `data_flow/`: dùng `dbt test` + `source freshness` ngay từ luồng đầu tiên, kết quả lên dashboard Job |
+
+🗣 = mang ra buổi họp 01/12.

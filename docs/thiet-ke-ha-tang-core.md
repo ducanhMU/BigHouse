@@ -233,7 +233,7 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 - Airflow gửi job bằng `SparkSubmitOperator`, **client mode**:
   - driver chạy trong container Airflow, đặt `spark.driver.host` và cố định `spark.driver.port`, `spark.blockManager.port`;
   - Airflow pool `spark` = 2 slot.
-- Code job đặt ở `pipelines/spark_jobs/` trong repo, mount vào Airflow. Mình cung cấp 2 job mẫu:
+- Code job đặt ở `data_flow/lakehouse/spark_jobs/`, mount vào Airflow. Mình cung cấp 2 job mẫu:
   - `smoke_bronze_to_silver.py`: đọc bronze, dedupe, `MERGE INTO` silver;
   - `iceberg_maintenance.py`: `rewrite_data_files`, `expire_snapshots`, `remove_orphan_files` cho mọi bảng.
 
@@ -262,7 +262,7 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
   - Java 17, `pyspark` (cùng bản cụm Spark), `apache-airflow-providers-apache-spark`, `-trino`, `-fab`;
   - dbt-trino trong **venv riêng** `/opt/dbt-venv`, để không xung đột thư viện với Airflow.
 - `LocalExecutor`, `parallelism=16`. Bốn service: `apiserver`, `scheduler`, `dag-processor`, `triggerer`. Giới hạn RAM scheduler cao hơn các service khác, vì driver Spark chạy trong đó.
-- Mount từ repo: `pipelines/dags/`, `pipelines/dbt/`, `pipelines/spark_jobs/`. Đây là **chỗ của teammate**.
+- Mount từ repo: `data_flow/lakehouse/dags/`, `dbt/`, `spark_jobs/` — vùng của nhóm luồng dữ liệu.
 - Connection khai bằng biến môi trường: `AIRFLOW_CONN_TRINO_DEFAULT`, `AIRFLOW_CONN_SPARK_DEFAULT` (`spark://spark-master:7077`).
 - Metrics: StatsD → `statsd-exporter` → Prometheus.
 
@@ -285,7 +285,7 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 
 ## 15. Giám sát — bản cơ bản
 
-Giai đoạn 1 chỉ dựng **nền cơ bản**. Ai cần theo dõi thêm thì tự mở rộng theo hướng dẫn trong `infra/monitoring/README.md` (mục 18.3). **Cảnh báo (alerting) để sau.**
+Giai đoạn 1 chỉ dựng **nền cơ bản**. Ai cần theo dõi thêm thì tự mở rộng trong `observability/` theo `docs/huong-dan/them-giam-sat.md`. **Cảnh báo (alerting) để sau.**
 
 ### 15.1 Thu thập gì
 
@@ -366,55 +366,78 @@ Iceberg dọn file cũ bằng job `iceberg_maintenance.py`.
 
 ## 18. Tổ chức code
 
-### 18.1 Cây thư mục
+### 18.1 Cây thư mục — chia theo vai trò
 
-Repo tách hai vùng: **`infra/`** do người làm hạ tầng giữ, **`pipelines/`** là chỗ cả nhóm xây luồng dữ liệu. Mỗi thành phần một thư mục, tự chứa compose, cấu hình và README của nó.
+Thư mục cấp 1 bám đúng các khối trong hình kiến trúc ban đầu. Mỗi người mở repo ra là biết ngay thư mục nào của mình:
+
+| Thư mục | Khối trong hình | Phụ trách | Làm gì ở đây |
+|---|---|---|---|
+| `infra/` | Nền tảng (Kafka, NiFi, OpenMetadata, lakehouse, BI, giám sát — phần **dựng và chạy**) | duc_anh | Compose, cấu hình, image, script khởi tạo của mọi thành phần |
+| `data_flow/` | Nguồn → ingest → bronze/silver/gold → BI | thu_hien, luu_ly | Producer/nguồn mẫu, flow NiFi, topic Kafka, DAG, job Spark, dbt, dashboard Superset |
+| `observability/` | metrics: Prometheus + Grafana, logging: Elasticsearch | xuan_kien | Dashboard, cấu hình scrape thêm, (sau này) luật cảnh báo |
+| `serving_system/` | Serving system (chatbot multi-agent) | xuan_kien | Code chatbot/agent và compose của nó |
+| `docs/` | — | cả nhóm | Kiến trúc, quyết định, hướng dẫn |
 
 ```
 lakehouse/
-├── README.md                  # giới thiệu, bắt đầu nhanh, bản đồ thư mục, ai phụ trách gì
-├── docker-compose.yml         # chỉ có include: infra/*/compose.yml
-├── .env.example               # mọi biến cấu hình, có chú thích
-├── Makefile                   # lệnh hằng ngày (make help)
+├── README.md                  # bản đồ: thư mục ↔ người phụ trách ↔ bắt đầu từ đâu
+├── docker-compose.yml         # include compose của từng vùng
+├── Makefile  .env.example
+├── .github/CODEOWNERS         # thư mục nào ai duyệt PR
 │
-├── infra/                     # HẠ TẦNG — mỗi thành phần một thư mục
-│   ├── README.md              # bảng thành phần, cổng, phụ thuộc; quy ước chung; cách thêm thành phần mới
-│   ├── postgres/              # compose.yml, init/*.sql, README.md
-│   ├── object-storage/        # compose.yml, init.sh, README.md
+├── infra/                     # ── duc_anh: NỀN TẢNG ──────────────────────────
+│   ├── README.md              # bảng thành phần, cổng, phụ thuộc; quy ước; cách thêm thành phần
+│   ├── postgres/              # mỗi thư mục: compose.yml + cấu hình + README.md
+│   ├── object-storage/
 │   ├── lakekeeper/
-│   ├── trino/                 # compose.yml, etc/ (catalog/*.properties), README.md
-│   ├── spark/                 # Dockerfile, conf/, compose.yml, README.md
+│   ├── trino/
+│   ├── spark/
 │   ├── kafka/
 │   ├── nifi/
-│   ├── airflow/               # Dockerfile, requirements.txt, compose.yml, README.md
+│   ├── airflow/
 │   ├── superset/
 │   ├── elasticsearch/
 │   ├── openmetadata/
-│   └── monitoring/            # prometheus/, grafana/ (dashboards/, provisioning/), filebeat/, compose.yml, README.md
+│   ├── monitoring/            # chạy Prometheus, Grafana, Filebeat, exporter nền
+│   └── scripts/               # tao-env.sh, ssh-config.example, kiem-tra/, server/
 │
-├── pipelines/                 # LUỒNG DỮ LIỆU — chỗ của cả nhóm
-│   ├── README.md              # quy ước đặt tên bảng/DAG/job, quy trình thêm luồng mới
-│   ├── dags/                  # Airflow DAG (mount vào Airflow) — có DAG smoke + bảo trì Iceberg
-│   ├── spark_jobs/            # job PySpark — có 2 job mẫu
-│   ├── dbt/                   # dự án dbt (silver → gold) — có model smoke
-│   └── nifi_flows/            # flow NiFi export (JSON) + hướng dẫn import
+├── data_flow/                 # ── thu_hien, luu_ly: LUỒNG DỮ LIỆU ─────────────
+│   ├── README.md              # hạ tầng cấp gì cho bạn; quy ước đặt tên; quy trình thêm luồng
+│   ├── sources/               # producer mẫu, DB nguồn giả lập (compose.yml riêng)
+│   ├── ingestion/             # nifi_flows/ (flow export JSON), kafka_topics.yaml
+│   ├── lakehouse/
+│   │   ├── dags/              # Airflow DAG (mount vào Airflow)
+│   │   ├── spark_jobs/        # job PySpark bronze → silver, bảo trì bảng
+│   │   └── dbt/               # dự án dbt silver → gold
+│   └── bi/                    # export dashboard/dataset Superset
 │
-├── scripts/
-│   ├── README.md
-│   ├── tao-env.sh             # sinh .env + khoá
-│   ├── ssh-config.example     # mẫu ~/.ssh/config để vào các UI
-│   ├── kiem-tra/              # smoke test từng thành phần + toàn hệ thống
-│   └── server/                # việc của quản trị server (cài Docker)
+├── observability/             # ── xuan_kien: GIÁM SÁT ──────────────────────────
+│   ├── README.md              # hạ tầng cấp gì; cách thêm scrape/dashboard
+│   ├── prometheus/            # file scrape bổ sung (*.yml), Prometheus tự nạp
+│   ├── grafana/dashboards/    # dashboard JSON (có sẵn 2 bản nền), Grafana tự nạp
+│   └── alerting/              # để sau
+│
+├── serving_system/            # ── xuan_kien: CHATBOT ───────────────────────────
+│   ├── README.md              # điểm truy cập đã cấp sẵn (Trino, OM MCP, ES, Prometheus, PG serving)
+│   └── compose.yml            # xuan_kien tự thêm service; đã nằm sẵn trong network lakehouse
 │
 └── docs/
-    ├── README.md              # mục lục tài liệu
-    ├── kien-truc-va-phuong-an.md
-    ├── thiet-ke-ha-tang-core.md
-    ├── quyet-dinh/            # QĐ-xxx (mỗi quyết định một file, có README liệt kê)
-    └── huong-dan/             # hướng dẫn ngắn theo việc (mục 18.3)
+    ├── README.md
+    ├── kien-truc-va-phuong-an.md  thiet-ke-ha-tang-core.md
+    ├── quyet-dinh/
+    └── huong-dan/
 ```
 
-Muốn thêm một thành phần mới, ví dụ Keycloak: tạo `infra/keycloak/` có `compose.yml` + `README.md`, thêm một dòng `include` vào `docker-compose.yml` và một dòng vào bảng trong `infra/README.md`. Không phải sửa thư mục nào khác.
+**Ranh giới giữa các vùng:**
+- `infra/` **dựng engine**, các vùng khác **đặt nội dung** vào. Engine tự nạp nội dung từ thư mục của người phụ trách:
+  - Airflow mount `data_flow/lakehouse/dags`, `spark_jobs`, `dbt`;
+  - Grafana nạp `observability/grafana/dashboards`;
+  - Prometheus nạp `observability/prometheus/*.yml` (`scrape_config_files`);
+  - script `infra/scripts/kafka-topics.sh` tạo topic theo `data_flow/ingestion/kafka_topics.yaml`.
+- Ai cần thêm service thì viết `compose.yml` trong vùng của mình (`data_flow/sources/`, `serving_system/`). `docker-compose.yml` gốc đã `include` sẵn các file này, không phải sửa `infra/`.
+- Cần thay đổi trong `infra/` thì mở PR, hoặc báo duc_anh. `CODEOWNERS` tự gán người duyệt theo thư mục.
+
+README của `data_flow/`, `observability/`, `serving_system/` mở đầu bằng bảng **"Hạ tầng cấp cho bạn"**: endpoint, biến môi trường, tài khoản, giới hạn tài nguyên. Đó là hợp đồng giữa người làm hạ tầng và người dùng hạ tầng.
 
 ### 18.2 Khuôn README cho mỗi thành phần
 
@@ -453,15 +476,17 @@ Mỗi file 1 trang, đi thẳng vào các bước:
 | `them-job-spark.md` | Nhóm luồng | Khuôn job PySpark đọc/ghi Iceberg, chạy thử, xem History Server |
 | `them-model-dbt.md` | Nhóm luồng | Thêm model silver → gold, chạy `dbt build` |
 | `them-luong-nifi.md` | Nhóm luồng | Import flow, controller service có sẵn, export lưu vào repo |
-| `them-giam-sat.md` | Mọi người | Thêm target scrape / exporter, thêm dashboard Grafana (đặt JSON vào `infra/monitoring/grafana/dashboards/`) |
+| `them-giam-sat.md` | Mọi người | Thêm target scrape / exporter, thêm dashboard Grafana (đặt JSON vào `observability/grafana/dashboards/`) |
 | `them-thanh-phan.md` | Người làm hạ tầng | Thêm service mới vào `infra/` theo quy ước |
 | `van-hanh.md` | Người trực | Bật/tắt, xem log, sao lưu `.env`/`secrets/`, dọn đĩa |
 
 ### 18.4 Quy ước làm việc nhóm
 
 - Nhánh `main` luôn chạy được. Mỗi việc một nhánh, gộp qua Pull Request.
-- `CODEOWNERS`: `infra/` → người làm hạ tầng duyệt; `pipelines/` → nhóm luồng duyệt chéo.
+- `CODEOWNERS`: mỗi thư mục cấp 1 do người phụ trách duyệt (bảng 18.1).
 - Mỗi thư mục trong `infra/` thay đổi thì cập nhật README của chính nó trong cùng PR.
+- **Lên server:** server giữ một bản clone chỉ theo `main`, tự `git pull` định kỳ. Thay đổi `data_flow/` (DAG, dbt, job) tự có hiệu lực sau khi merge. Thay đổi `infra/` thì người làm hạ tầng chạy `make up` để áp. Không sửa file trực tiếp trên server.
+- **Dùng chung server:** chỉ người làm hạ tầng chạy `make down`/`make clean` (`make clean` đòi gõ xác nhận). Thử nghiệm dùng namespace `dev_<tên>`.
 - `Makefile`:
 
 | Lệnh | Tác dụng |
@@ -501,11 +526,11 @@ Mỗi bước xong khi phần tương ứng của `make test` đạt. B0–B3 ch
 
 | Bước | Nội dung | Kiểm |
 |---|---|---|
-| B0 | Khung repo (đủ thư mục + README theo khuôn), `tao-env.sh`, `ssh-config.example`, Makefile, PostgreSQL + init, Redis, object storage (Silo) + init + **kiểm STS**; chốt tag image | #1, #2, kiểm QĐ-006 |
-| B1 | Lakekeeper, Trino, Spark (master, worker, history) | #3, #4, #12, Spark đọc được `bronze.smoke` |
+| B0 | Khung repo (đủ 4 vùng + README theo khuôn, CODEOWNERS), `tao-env.sh`, `ssh-config.example`, Makefile, PostgreSQL + init, Redis, object storage (Silo) + init + **kiểm STS**; chốt tag image | #1, #2, kiểm QĐ-006 |
+| B1 | Lakekeeper, Trino, Spark (master, worker, history) + **POC NiFi → Iceberg** bằng container NiFi tạm (điểm dễ gãy nhất, làm sớm) | #3, #4, #12, Spark đọc được `bronze.smoke`, POC QĐ-002 |
 | B2 | **Observability**: Prometheus, exporters, Grafana, Elasticsearch + `es-init`, Filebeat (đi sớm để theo dõi được các bước sau) | một phần #11 |
 | B3 | Airflow + dbt + spark-submit + DAG smoke + DAG bảo trì | #5, #6 |
-| B4 | Kafka, Kafka UI, NiFi; **POC NiFi → Iceberg** | #7, #8, POC QĐ-002 |
+| B4 | Kafka, Kafka UI, NiFi chính thức (cấu hình từ kết quả POC) | #7, #8 |
 | B5 | Superset | #9 |
 | B6 | OpenMetadata + ingestion (dùng ES đã có từ B2) | #10, đủ #11 |
 
