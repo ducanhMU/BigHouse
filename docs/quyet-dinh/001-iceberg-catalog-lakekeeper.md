@@ -33,12 +33,13 @@ Chọn **Lakekeeper**. Lý do:
 - Dự án còn trẻ (phiên bản 0.x), API quản trị có thể đổi ⇒ **ghim phiên bản**, đọc changelog trước khi nâng cấp.
 - Phải bootstrap và tạo warehouse qua API ⇒ viết container `lakekeeper-init` gọi `POST /management/v1/bootstrap` rồi tạo warehouse trỏ MinIO (endpoint `http://minio:9000`, path-style). Chạy lại nhiều lần không được tạo trùng.
 - Cần một khoá mã hoá (`LAKEKEEPER__PG_ENCRYPTION_KEY`) để mã hoá credential lưu trong PG. Khoá này nằm trong `.env`, **mất khoá là mất truy cập warehouse** ⇒ phải sao lưu.
-- Giai đoạn 1 **không bật xác thực**, chỉ dùng trong mạng nội bộ của Docker. Engine dùng access key MinIO riêng của mình. Vended credentials/STS để giai đoạn 2.
+- Giai đoạn 1 **không bật xác thực**, chỉ dùng trong mạng nội bộ của Docker.
+- **Phải bật vended credentials (MinIO STS) ngay giai đoạn 1**, vì bộ ghi Iceberg của NiFi bắt buộc dùng cơ chế này ([QĐ-002](002-nifi-ghi-thang-iceberg.md)). Spark và Trino có thể dùng vended credentials luôn, hoặc dùng access key MinIO riêng nếu gặp trục trặc.
 
 ## Tiêu chí nghiệm thu (P1)
 
-1. Spark tạo namespace + bảng Iceberg qua Lakekeeper, ghi dữ liệu lên MinIO.
-2. Trino (`iceberg.catalog.type=rest`) đọc, ghi được đúng bảng đó.
+1. Trino (`iceberg.catalog.type=rest`) tạo namespace + bảng Iceberg qua Lakekeeper, ghi dữ liệu lên MinIO, đọc lại đúng.
+2. NiFi `PutIcebergRecord` ghi được vào bảng đó (POC của [QĐ-002](002-nifi-ghi-thang-iceberg.md)); Spark (nếu bật) đọc được.
 3. dbt-trino tạo được một model.
 4. Restart toàn bộ (`down` rồi `up`), bảng vẫn còn.
 
