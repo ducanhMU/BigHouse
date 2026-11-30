@@ -266,7 +266,7 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 - Mỗi repo một named volume (không symlink): flowfile, content, provenance, database, state, conf, logs.
 - `archive.max.retention.period=6 hours`, `archive.max.usage.percentage=20%`.
 - Driver JDBC đặt trong volume `/opt/nifi/jdbc`, có sẵn driver PostgreSQL. Driver nguồn khác thêm sau họp.
-- Core chỉ yêu cầu NiFi lên được và nối được tới Kafka, Lakekeeper, PG. POC `PutIcebergRecord` làm ở B2.
+- Core chỉ yêu cầu NiFi lên được và nối được tới Kafka, Lakekeeper, PG. POC `PutIcebergRecord` làm ở B1.
 
 ## 12. Airflow + dbt
 
@@ -402,7 +402,9 @@ Thư mục cấp 1 bám đúng các khối trong hình kiến trúc ban đầu. 
 | Thư mục | Khối trong hình | Phụ trách | Làm gì ở đây |
 |---|---|---|---|
 | `infra/` | Nền tảng (Kafka, NiFi, OpenMetadata, lakehouse, BI, giám sát — phần **dựng và chạy**) | duc_anh | Compose, cấu hình, image, script khởi tạo của mọi thành phần |
-| `data_flow/` | Nguồn → ingest → bronze/silver/gold → BI | thu_hien, luu_ly | Producer/nguồn mẫu, flow NiFi, topic Kafka, DAG, job Spark, dbt, dashboard Superset |
+| `data_flow/sources/` | Producers, DBMS | thu_hien, luu_ly | Producer, DB nguồn mẫu |
+| `data_flow/ingestion/` | Kafka → NiFi ← OpenMetadata (đồng bộ nguồn → bronze) | **duc_anh** | Flow NiFi, khai báo topic, quy ước tag/custom property OM, hợp đồng bronze |
+| `data_flow/lakehouse/`, `data_flow/bi/` | bronze → silver → gold, Superset | thu_hien, luu_ly | DAG, job Spark, dbt, dashboard Superset |
 | `observability/` | metrics: Prometheus + Grafana, logging: Elasticsearch | xuan_kien | Dashboard, cấu hình scrape thêm, (sau này) luật cảnh báo |
 | `serving_system/` | Serving system (chatbot multi-agent) | xuan_kien | Code chatbot/agent và compose của nó |
 | `docs/` | — | cả nhóm | Kiến trúc, quyết định, hướng dẫn |
@@ -430,11 +432,11 @@ lakehouse/
 │   ├── monitoring/            # chạy Prometheus, Grafana, Filebeat, exporter nền
 │   └── scripts/               # tao-env.sh, ssh-config.example, kiem-tra/, server/
 │
-├── data_flow/                 # ── thu_hien, luu_ly: LUỒNG DỮ LIỆU ─────────────
-│   ├── README.md              # hạ tầng cấp gì cho bạn; quy ước đặt tên; quy trình thêm luồng
-│   ├── sources/               # producer mẫu, DB nguồn giả lập (compose.yml riêng)
-│   ├── ingestion/             # nifi_flows/ (flow export JSON), kafka_topics.yaml
-│   ├── lakehouse/
+├── data_flow/                 # ── LUỒNG DỮ LIỆU ───────────────────────────────
+│   ├── README.md              # sơ đồ luồng, ai lo đoạn nào, hợp đồng bronze, quy ước đặt tên
+│   ├── sources/               # thu_hien, luu_ly: producer, DB nguồn giả lập (compose.yml riêng)
+│   ├── ingestion/             # duc_anh: nifi_flows/ (export JSON), kafka_topics.yaml, openmetadata/ (tag, custom property)
+│   ├── lakehouse/             # thu_hien, luu_ly:
 │   │   ├── dags/              # Airflow DAG (mount vào Airflow)
 │   │   ├── spark_jobs/        # job PySpark bronze → silver, bảo trì bảng
 │   │   └── dbt/               # dự án dbt silver → gold

@@ -6,12 +6,12 @@
 ## 1. Nguyên tắc
 
 1. **Chia việc theo vùng:**
-   - duc_anh dựng và vận hành nền tảng (`infra/`);
-   - nhóm data flow (thu_hien, luu_ly) làm trong `data_flow/`;
+   - duc_anh dựng và vận hành nền tảng (`infra/`), **và lo đồng bộ dữ liệu từ nguồn/Kafka về bronze** bằng NiFi + OpenMetadata (`data_flow/ingestion/`);
+   - nhóm data flow (thu_hien, luu_ly) lo nguồn/producer (`data_flow/sources/`), biến đổi bronze → silver → gold (`data_flow/lakehouse/`) và BI (`data_flow/bi/`);
    - nhóm giám sát/serving (xuan_kien) làm trong `observability/` và `serving_system/`.
 2. **Mỗi người một tài khoản riêng trên từng hệ thống.** Không dùng chung tài khoản (trừ chỗ hệ thống chưa hỗ trợ, ghi rõ ở mục 3), để biết ai đã làm gì.
 3. **Quyền vừa đủ dùng.** Thiếu quyền thì mở yêu cầu (mục 7), không mượn tài khoản người khác.
-4. **Dữ liệu chính thức chỉ do luồng tự động ghi.** Các namespace `bronze`, `silver`, `gold` chỉ được ghi bởi NiFi và Airflow (user `etl`). Người thì thử nghiệm trong namespace riêng `dev_<tên>`.
+4. **Dữ liệu chính thức chỉ do luồng tự động ghi.** `bronze` chỉ do NiFi ghi; `silver`, `gold` chỉ do Airflow ghi (user `etl`). Người thì thử nghiệm trong namespace riêng `dev_<tên>`.
 5. **Mọi thay đổi đi qua git.** Không sửa file trực tiếp trên server. Merge vào `main` là lên hệ thống.
 
 ## 2. Tài khoản trên server (Linux)
@@ -44,13 +44,13 @@ Thành viên mới nhận tài khoản thế nào:
 |---|---|---|---|---|
 | **Trino** | `admin`: toàn quyền | Tài khoản riêng: đọc mọi namespace; **ghi chỉ `dev_<tên>`** | Tài khoản riêng: đọc `silver`, `gold`; ghi `dev_<tên>` | `etl` (ghi bronze/silver/gold), `superset`, `openmetadata`, `serving_ro` (chỉ `SELECT` silver/gold) |
 | **Airflow** | Admin | **Op**: chạy, dừng, chạy lại DAG; sửa Variables | **Viewer** | — |
-| **NiFi** | Admin | ⚠️ NiFi giai đoạn 1 chỉ có **một tài khoản**, dùng chung cho nhóm data flow. Muốn tài khoản riêng phải chờ SSO (giai đoạn 2). Sửa flow thì ghi lại vào issue/PR | — | — |
+| **NiFi** | Admin, vận hành luồng ingestion (NiFi giai đoạn 1 chỉ có một tài khoản) | Không cần đăng nhập. Theo dõi tình trạng nạp qua bảng `nifi.ingest_log` và dashboard Ingest | — | — |
 | **Superset** | Admin | **Alpha + sql_lab**: tạo dataset, chart, dashboard | **Gamma + sql_lab**: xem, truy vấn | — |
-| **OpenMetadata** | Admin | **Data Steward**: gắn tag, sửa custom property (điều khiển luồng nạp) | **Data Consumer**: xem | `nifi-bot` (đọc), `serving-bot` (đọc), `ingestion-bot` |
+| **OpenMetadata** | Admin; quản lý tag `Ingest.*` và custom property điều khiển luồng nạp | **Data Steward**: mô tả, glossary, owner cho bảng silver/gold. Muốn nạp thêm bảng thì mở yêu cầu (mục 7) | **Data Consumer**: xem | `nifi-bot` (đọc), `serving-bot` (đọc), `ingestion-bot` |
 | **Grafana** | Admin | **Editor** | **Editor**, chủ thư mục dashboard | — |
-| **Kafka UI** | Toàn quyền | **Chỉ xem** (một tài khoản chung). Tạo/sửa topic qua `data_flow/ingestion/kafka_topics.yaml` + PR | Chỉ xem | — |
+| **Kafka UI** | Toàn quyền | **Chỉ xem** (một tài khoản chung). Producer cần topic mới thì mở yêu cầu; topic được khai trong `data_flow/ingestion/kafka_topics.yaml` (duc_anh duyệt) | Chỉ xem | — |
 | **Object storage console** | root | User riêng: đọc `warehouse`; đọc/ghi `landing` | User riêng: đọc `warehouse` | `lakekeeper`, `spark`, `backup` |
-| **PostgreSQL** | `postgres` | Tài khoản riêng: đọc/ghi DB `nifi` (checkpoint, nhật ký) | Tài khoản riêng: đọc/ghi DB `serving` | Mỗi app 1 role (thiết kế §5) |
+| **PostgreSQL** | `postgres` | Tài khoản riêng: **đọc** DB `nifi` (nhật ký nạp `ingest_log`, checkpoint) | Tài khoản riêng: đọc/ghi DB `serving` | Mỗi app 1 role (thiết kế §5) |
 | **Elasticsearch** (log) | `elastic` | Không cần: xem log qua Grafana | Tài khoản riêng: đọc `logs-*` | `filebeat`, `grafana`, `openmetadata`, `serving_ro` |
 | **Lakekeeper** | Toàn quyền | ⚠️ Giai đoạn 1 chưa có xác thực ⇒ **quy ước**: chỉ xem, không tạo/xoá warehouse/namespace qua UI | như bên trái | — |
 | **Spark UI, History, Prometheus** | Xem | Xem | Xem | — |
@@ -68,7 +68,9 @@ Server có 8 vCPU và 43 GB RAM, cả nhóm dùng chung.
 | Bucket `landing` | File > 5 GB: báo trước |
 | Bảo trì hạ tầng (nâng cấp, restart lớn) | duc_anh báo trước **1 ngày**, làm ngoài giờ làm việc của nhóm |
 
-## 5. Quy ước đặt tên (đề xuất — nhóm data flow chốt)
+## 5. Quy ước đặt tên
+
+Topic và bảng bronze do duc_anh quản (phía ingestion). Silver, gold, DAG, job do nhóm data flow chốt.
 
 | Đối tượng | Mẫu | Ví dụ |
 |---|---|---|
@@ -99,6 +101,7 @@ flowchart LR
 | Loại | Kênh | Phản hồi |
 |---|---|---|
 | **Sự cố đang làm tê liệt** (service chết, mọi DAG lỗi, đầy đĩa) | Nhắn thẳng duc_anh + mở issue nhãn `su-co` | Xử lý ngay trong giờ làm việc |
+| **Yêu cầu nạp dữ liệu** (thêm nguồn DB, thêm bảng, thêm topic cho producer, đổi chế độ nạp) | Issue mẫu **"Yêu cầu nạp dữ liệu"** (nhãn `ingestion`) | 1–2 ngày làm việc |
 | **Yêu cầu hạ tầng** (thêm quyền, thêm thư viện vào image Airflow/Spark, thêm driver NiFi, thêm catalog Trino, tăng tài nguyên, thêm exporter…) | Issue mẫu **"Yêu cầu hạ tầng"** (nhãn `infra`) | 1–2 ngày làm việc |
 | **Lỗi không gấp** | Issue mẫu **"Báo lỗi"** | Xếp lịch theo mức ảnh hưởng |
 

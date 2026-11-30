@@ -45,6 +45,23 @@ Luồng streaming: `ConsumeKafkaRecord` (topic theo pattern) ► MergeRecord ►
 6. **Kiểm soát content archive** (retention ngắn, % đĩa thấp) — archive từng ăn hàng trăm GB/node.
 7. Dataset URI phát cho Airflow lấy từ **đúng bảng đích thực tế**, không ghép lại theo quy ước.
 
+## Hợp đồng bàn giao bronze (ingestion → lakehouse)
+
+Ingestion (duc_anh) và lakehouse (thu_hien, luu_ly) gặp nhau ở bảng bronze. Hai bên giữ đúng các điểm dưới đây thì làm việc độc lập được:
+
+| Điểm | Cam kết của ingestion |
+|---|---|
+| Tên bảng | `bronze.<nguồn>__<bảng>`: mỗi bảng nguồn / topic một bảng |
+| Cột | Giữ nguyên cột nguồn (bảng ánh xạ kiểu dữ liệu ghi trong `data_flow/ingestion/README.md`), cộng thêm cột kỹ thuật: `_ingest_ts` (UTC, lúc NiFi ghi), `_source`, `_batch_id`, `_op` (`I`/`U`/`D` với CDC, `I` với nạp thường), `_op_ts` (thời điểm commit ở nguồn, với CDC) |
+| Cách ghi | INCREMENTAL / CDC / streaming: **chỉ append**. FULL: **ghi đè cả bảng trong một giao dịch** (người đọc không bao giờ thấy bảng rỗng) |
+| Partition | Theo ngày của `_ingest_ts` |
+| Tín hiệu có dữ liệu mới | Sau mỗi lần commit, NiFi phát Airflow **Asset** event `iceberg://lakehouse/bronze/<bảng>`. DAG phía lakehouse lên lịch theo Asset này, không cần đoán giờ |
+| Nhật ký | Mỗi lần nạp ghi một dòng vào `nifi.ingest_log` (bảng, bắt đầu, kết thúc, số dòng, trạng thái, lỗi), và cập nhật Activity Feed của bảng trên OpenMetadata |
+| Đổi schema ở nguồn | Thêm cột: bronze tự thêm cột (kiểm trong POC). Xoá cột hoặc đổi kiểu: dừng nạp bảng đó, báo nhóm lakehouse trước khi xử lý |
+| Metadata | Mọi bảng bronze có trên OpenMetadata, owner duc_anh, mô tả lấy từ nguồn, tag `Ingest.*` cho biết lịch nạp |
+
+Nhóm lakehouse cần thêm bảng hoặc đổi chế độ nạp thì mở issue **"Yêu cầu nạp dữ liệu"**. Giai đoạn 1, duc_anh gắn tag trên OM theo yêu cầu. Khi luồng ổn định, có thể cho nhóm tự gắn tag.
+
 ## Phần hạ tầng (duc_anh) chuẩn bị
 
 - OpenMetadata: bot `nifi-bot` chỉ đọc; tạo sẵn classification `Ingest` và các custom property trên `table` (script khởi tạo, chạy lại không tạo trùng).
