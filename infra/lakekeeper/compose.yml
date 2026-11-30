@@ -1,0 +1,56 @@
+# Lakekeeper: Iceberg REST catalog (QĐ-001). Metadata trong PG DB `lakekeeper`.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+x-lakekeeper-env: &lk-env
+  LAKEKEEPER__PG_ENCRYPTION_KEY: ${LAKEKEEPER_ENCRYPTION_KEY}
+  LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://lakekeeper:${PG_LAKEKEEPER_PASSWORD}@postgres:5432/lakekeeper
+  LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://lakekeeper:${PG_LAKEKEEPER_PASSWORD}@postgres:5432/lakekeeper
+  LAKEKEEPER__AUTHZ_BACKEND: allowall      # gđ 1 không xác thực (QĐ-001); gđ 2 OIDC + OpenFGA
+  RUST_LOG: info
+
+services:
+  lakekeeper-migrate:
+    image: ${LAKEKEEPER_IMAGE}
+    profiles: [core]
+    restart: "no"
+    logging: *logging
+    environment: *lk-env
+    command: ["migrate"]
+    depends_on:
+      pg-init: {condition: service_completed_successfully}
+
+  lakekeeper:
+    image: ${LAKEKEEPER_IMAGE}
+    profiles: [core]
+    restart: unless-stopped
+    logging: *logging
+    environment: *lk-env
+    command: ["serve"]
+    ports:
+      - "${BIND_IP}:8181:8181"
+    healthcheck:
+      test: ["CMD", "/home/nonroot/lakekeeper", "healthcheck"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 5s
+    depends_on:
+      lakekeeper-migrate: {condition: service_completed_successfully}
+      object-storage-init: {condition: service_completed_successfully}
+    mem_limit: 512m
+
+  # Job: bootstrap + warehouse (STS bật). Chạy lại không tạo trùng.
+  lakekeeper-init:
+    image: ${CURL_IMAGE}
+    profiles: [core]
+    restart: "no"
+    logging: *logging
+    env_file: ../../.env
+    user: root
+    volumes:
+      - ./init.sh:/init.sh:ro
+    entrypoint: ["/bin/sh", "/init.sh"]
+    depends_on:
+      lakekeeper: {condition: service_healthy}

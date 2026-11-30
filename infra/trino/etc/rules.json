@@ -1,0 +1,35 @@
+{
+  "catalogs": [
+    {"user": "admin", "allow": "all"},
+    {"user": "etl", "catalog": "(iceberg|tpch)", "allow": "all"},
+    {"user": "openmetadata", "catalog": "(iceberg|ops)", "allow": "read-only"},
+    {"user": "superset", "catalog": "iceberg", "allow": "read-only"},
+    {"user": "serving_user", "catalog": "iceberg", "allow": "read-only"},
+    {"user": "serving_ops", "catalog": "ops", "allow": "read-only"},
+    {"group": "data_flow", "catalog": "(iceberg|tpch)", "allow": "all"},
+    {"group": "data_flow", "catalog": "ops", "allow": "read-only"},
+    {"group": "serving", "catalog": "iceberg", "allow": "all"},
+    {"group": "serving", "catalog": "ops", "allow": "read-only"},
+    {"catalog": "system", "allow": "read-only"}
+  ],
+  "schemas": [
+    {"user": "(admin|etl)", "owner": true},
+    {"group": "(data_flow|serving)", "schema": "dev_.*", "owner": true}
+  ],
+  "tables": [
+    {"user": "admin", "privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"]},
+    {"user": "etl", "privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP"]},
+    {"user": "openmetadata", "privileges": ["SELECT"]},
+    {"user": "superset", "catalog": "iceberg", "schema": "(silver|gold)", "privileges": ["SELECT"]},
+    {"user": "serving_user", "catalog": "iceberg", "schema": "gold", "privileges": ["SELECT"]},
+    {"user": "serving_ops", "catalog": "ops", "privileges": ["SELECT"]},
+    {"group": "(data_flow|serving)", "schema": "dev_.*", "privileges": ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP"]},
+    {"group": "data_flow", "privileges": ["SELECT"]},
+    {"group": "serving", "catalog": "iceberg", "schema": "(silver|gold)", "privileges": ["SELECT"]},
+    {"group": "serving", "catalog": "ops", "privileges": ["SELECT"]},
+    {"catalog": "system", "privileges": ["SELECT"]}
+  ],
+  "system_information": [
+    {"user": "(admin|monitor)", "allow": ["read"]}
+  ]
+}

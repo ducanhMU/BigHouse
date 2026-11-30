@@ -1,0 +1,3 @@
+# nhóm:user1,user2 — user cá nhân (mật khẩu trong secrets/trino-users.txt)
+data_flow:thu_hien,luu_ly
+serving:xuan_kien

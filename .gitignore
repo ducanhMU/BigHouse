@@ -19,3 +19,5 @@ dbt_packages/
 .DS_Store
 .idea/
 .vscode/
+secrets/
+.env.*.local

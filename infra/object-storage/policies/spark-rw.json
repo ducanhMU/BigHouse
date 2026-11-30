@@ -1,0 +1,19 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "s3:*"
+      ],
+      "Resource": [
+        "arn:aws:s3:::warehouse",
+        "arn:aws:s3:::warehouse/*",
+        "arn:aws:s3:::landing",
+        "arn:aws:s3:::landing/*",
+        "arn:aws:s3:::spark-events",
+        "arn:aws:s3:::spark-events/*"
+      ]
+    }
+  ]
+}

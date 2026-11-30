@@ -1,0 +1,55 @@
+# Spark standalone: engine xử lý (QĐ-005). Airflow gửi job vào spark://spark-master:7077
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+x-spark: &spark
+  image: lakehouse/spark:${SPARK_VERSION}-iceberg${ICEBERG_VERSION}
+  profiles: [core]
+  restart: unless-stopped
+  logging: *logging
+  environment:
+    AWS_ACCESS_KEY_ID: spark
+    AWS_SECRET_ACCESS_KEY: ${S3_SPARK_SECRET}
+    AWS_REGION: ${S3_REGION}
+    SPARK_NO_DAEMONIZE: "true"
+
+services:
+  spark-master:
+    <<: *spark
+    build:
+      context: .
+      args:
+        SPARK_BASE_IMAGE: ${SPARK_BASE_IMAGE}
+        ICEBERG_VERSION: ${ICEBERG_VERSION}
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master", "--host", "spark-master", "--webui-port", "8080"]
+    ports:
+      - "${BIND_IP}:8090:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/json/ >/dev/null || wget -qO- http://localhost:8080/json/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      lakekeeper-init: {condition: service_completed_successfully}
+    mem_limit: 512m
+
+  spark-worker:
+    <<: *spark
+    pull_policy: never        # dùng image do spark-master build
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--cores", "3", "--memory", "4g", "--webui-port", "8081"]
+    depends_on:
+      spark-master: {condition: service_healthy}
+    mem_limit: 5g
+    cpus: 3
+
+  spark-history:
+    <<: *spark
+    pull_policy: never
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+    ports:
+      - "${BIND_IP}:18080:18080"
+    depends_on:
+      object-storage-init: {condition: service_completed_successfully}
+    mem_limit: 512m

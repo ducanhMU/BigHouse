@@ -1,0 +1,14 @@
+# Redis: cache của Superset (DB 1). DB 0 để trống cho Airflow Celery sau này.
+services:
+  redis:
+    image: ${REDIS_IMAGE}
+    profiles: [core]
+    restart: unless-stopped
+    logging: {driver: json-file, options: {max-size: "50m", max-file: "3"}}
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "200mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m

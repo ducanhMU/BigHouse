@@ -1,0 +1,75 @@
+# Trino: engine truy vấn. Bật xác thực mật khẩu + HTTPS (tự ký) ngay từ đầu — xem README.md
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+services:
+  # Job: sinh file mật khẩu (bcrypt) cho các user Trino từ .env
+  trino-auth-init:
+    image: ${HTPASSWD_IMAGE}
+    profiles: [core]
+    restart: "no"
+    logging: *logging
+    env_file: ../../.env
+    volumes:
+      - trino-auth:/auth
+      - ./auth-init.sh:/auth-init.sh:ro
+      - ../../secrets:/secrets:ro
+    entrypoint: ["/bin/sh", "/auth-init.sh"]
+
+  trino:
+    image: ${TRINO_IMAGE}
+    profiles: [core]
+    restart: unless-stopped
+    logging: *logging
+    env_file: ../../.env
+    # Keystore tự ký sinh lại mỗi lần khởi động (client nội bộ không kiểm chứng chỉ)
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        keytool -genkeypair -alias trino -keyalg RSA -keysize 2048 -validity 3650 \
+          -dname "CN=trino" -ext "SAN=dns:trino,dns:localhost,ip:127.0.0.1" \
+          -storetype PKCS12 -keystore /tmp/keystore.p12 -storepass "$$TRINO_SHARED_SECRET" -noprompt >/dev/null 2>&1
+        exec /usr/lib/trino/bin/launcher run --etc-dir /etc/trino
+    volumes:
+      - ./etc:/etc/trino:ro
+      - trino-auth:/var/trino/auth:ro
+      - trino-data:/data/trino
+    ports:
+      - "${BIND_IP}:8080:8080"     # Web UI (đăng nhập bằng user/mật khẩu Trino)
+      - "${BIND_IP}:8443:8443"     # JDBC/CLI qua HTTPS
+    healthcheck:
+      test: ["CMD", "/usr/lib/trino/bin/health-check"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    depends_on:
+      trino-auth-init: {condition: service_completed_successfully}
+      lakekeeper-init: {condition: service_completed_successfully}
+    mem_limit: 4g
+    cpus: 3
+
+  # Job: tạo namespace bronze/silver/gold (+ dev) trong catalog iceberg
+  trino-init:
+    image: ${TRINO_IMAGE}
+    profiles: [core]
+    restart: "no"
+    logging: *logging
+    environment:
+      TRINO_PASSWORD: ${TRINO_ADMIN_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for s in bronze silver gold; do
+          trino --server https://trino:8443 --insecure --user admin --password \
+            --execute "CREATE SCHEMA IF NOT EXISTS iceberg.$$s"
+          echo "schema iceberg.$$s: OK"
+        done
+    depends_on:
+      trino: {condition: service_healthy}
+
+volumes:
+  trino-auth:
+  trino-data:

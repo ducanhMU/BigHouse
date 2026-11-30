@@ -1,0 +1,47 @@
+# Object storage S3 + STS: Silo (fork được duy trì của MinIO) — QĐ-006.
+# Service khác chỉ dùng biến S3_ENDPOINT, không ghi cứng tên sản phẩm.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+services:
+  object-storage:
+    image: ${SILO_IMAGE}
+    profiles: [core]
+    restart: unless-stopped
+    logging: *logging
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${S3_ROOT_PASSWORD}
+      MINIO_REGION: ${S3_REGION}
+      MINIO_PROMETHEUS_AUTH_TYPE: public     # metrics chỉ đọc được trong network Docker
+    volumes:
+      - object-storage-data:/data
+    ports:
+      - "${BIND_IP}:9000:9000"
+      - "${BIND_IP}:9001:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    mem_limit: 1g
+
+  # Job: bucket + user + policy. Chạy lại không tạo trùng.
+  object-storage-init:
+    image: ${SILO_IMAGE}
+    profiles: [core]
+    restart: "no"
+    logging: *logging
+    depends_on:
+      object-storage: {condition: service_healthy}
+    env_file: ../../.env
+    volumes:
+      - ./init.sh:/init.sh:ro
+      - ./policies:/policies:ro
+    entrypoint: ["/bin/sh", "/init.sh"]
+
+volumes:
+  object-storage-data:

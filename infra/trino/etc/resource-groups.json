@@ -1,0 +1,13 @@
+{
+  "rootGroups": [
+    {"name": "etl", "softMemoryLimit": "60%", "hardConcurrencyLimit": 5, "maxQueued": 200, "schedulingWeight": 5},
+    {"name": "serving", "softMemoryLimit": "30%", "hardConcurrencyLimit": 5, "maxQueued": 50, "schedulingWeight": 2},
+    {"name": "adhoc", "softMemoryLimit": "40%", "hardConcurrencyLimit": 10, "maxQueued": 100, "schedulingWeight": 1,
+     "subGroups": [{"name": "${USER}", "softMemoryLimit": "30%", "hardConcurrencyLimit": 3, "maxQueued": 20}]}
+  ],
+  "selectors": [
+    {"user": "etl", "group": "etl"},
+    {"user": "serving_.*", "group": "serving"},
+    {"group": "adhoc.${USER}"}
+  ]
+}

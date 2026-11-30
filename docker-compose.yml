@@ -1,0 +1,41 @@
+# Điểm vào duy nhất: gộp compose của từng vùng. Không khai service ở đây.
+# Thêm thành phần mới: tạo thư mục có compose.yml rồi thêm một dòng include.
+name: lakehouse
+
+include:
+  # ---- infra/ (duc_anh) ----
+  - path: infra/postgres/compose.yml
+    env_file: .env
+  - path: infra/redis/compose.yml
+    env_file: .env
+  - path: infra/object-storage/compose.yml
+    env_file: .env
+  - path: infra/lakekeeper/compose.yml
+    env_file: .env
+  - path: infra/trino/compose.yml
+    env_file: .env
+  - path: infra/spark/compose.yml
+    env_file: .env
+  - path: infra/monitoring/compose.yml
+    env_file: .env
+  - path: infra/elasticsearch/compose.yml
+    env_file: .env
+  - path: infra/airflow/compose.yml
+    env_file: .env
+  - path: infra/kafka/compose.yml
+    env_file: .env
+  - path: infra/nifi/compose.yml
+    env_file: .env
+  - path: infra/superset/compose.yml
+    env_file: .env
+  - path: infra/openmetadata/compose.yml
+    env_file: .env
+  # ---- vùng của các nhóm ----
+  - path: data_flow/sources/compose.yml
+    env_file: .env
+  - path: serving_system/compose.yml
+    env_file: .env
+
+networks:
+  default:
+    name: lakehouse
