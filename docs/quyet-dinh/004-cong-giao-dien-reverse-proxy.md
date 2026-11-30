@@ -1,4 +1,4 @@
-# QĐ-004: Cổng giao diện tập trung — reverse proxy theo tên miền con, không dùng Apache Knox
+# QĐ-004: Cổng giao diện — không dùng Apache Knox; giai đoạn 1 dùng ssh tunnel, giai đoạn 2 Traefik + SSO
 
 - Ngày: 30/11/2026
 - Trạng thái: **Đề xuất**
@@ -31,7 +31,8 @@ Cần một cổng duy nhất để mở mọi UI (NiFi, Airflow, Superset, Open
 
 ## Quyết định
 
-- **Giai đoạn 1:** Traefik (đọc nhãn Docker, tự nhận service mới) định tuyến theo tên miền con, chỉ nghe `127.0.0.1:80` trên server, mọi người vào qua `ssh -L`. Không có SSO: mỗi UI tự đăng nhập bằng tài khoản riêng.
+- **Giai đoạn 1 (cập nhật 30/11):** chưa dùng proxy. Mỗi UI một cổng trên `127.0.0.1`, mọi người vào qua ssh tunnel với file `~/.ssh/config` mẫu. Mỗi UI tự đăng nhập bằng tài khoản riêng. Cách này đơn giản nhất, không phải cấu hình proxy cho từng app.
+- **Khi nào thêm Traefik:** cùng lúc với SSO, hoặc khi số UI/người dùng làm việc khai cổng thành phiền. Traefik định tuyến theo tên miền con, đọc nhãn Docker.
 - **Giai đoạn 2:** thêm **Keycloak** làm SSO. App nào hỗ trợ OIDC sẵn thì nối thẳng (Grafana, Superset, Airflow, OpenMetadata, MinIO, NiFi, Lakekeeper). App nào không hỗ trợ thì đặt `oauth2-proxy` chặn trước (middleware forward-auth của Traefik). Keycloak cũng là nơi cấp danh tính cho chatbot theo vai trò.
 
 Nếu sau này stack có thêm Hadoop/Kerberos thì đánh giá lại Knox.

@@ -20,29 +20,21 @@
 |---|---|---|---|
 | 1 | Thiếu Iceberg catalog | **Lakekeeper** (Iceberg REST, dùng PG chung); dự phòng Hive Metastore | [QĐ-001](quyet-dinh/001-iceberg-catalog-lakekeeper.md) |
 | 2 | Thiếu query engine cho Superset/chatbot | **Trino**; dbt chạy qua Trino (`dbt-trino`) | mục 2.1 |
-| 3 | Spark còn cần không khi có Trino | **Giữ nhưng tuỳ chọn**, không nằm trên đường chính | mục 2.1 |
+| 3 | Spark và Trino | **Chạy song song, chia vai**: Spark xử lý nặng (bronze→silver, bảo trì bảng, backfill, ML), Trino truy vấn (dbt gold, Superset, chatbot) | mục 2.1, [QĐ-005](quyet-dinh/005-spark-va-trino-chia-vai.md) |
 | 4 | NiFi ghi thế nào | **Ghi thẳng Iceberg bronze** (`PutIcebergRecord`); POC trước, dự phòng ghi file thô + Spark | [QĐ-002](quyet-dinh/002-nifi-ghi-thang-iceberg.md) |
 | 5 | "Metadata-driven" | Theo mẫu cụm tham chiếu: **tag + custom property trên OpenMetadata**, NiFi đọc qua REST API | [QĐ-003](quyet-dinh/003-metadata-driven-openmetadata.md) |
 | 6 | Serving system | **Chatbot multi-agent theo vai trò**; hạ tầng cấp điểm truy cập chỉ đọc theo vai trò | mục 3.4 |
-| 7 | Logging | Thêm Filebeat (thu log container) + Kibana | — |
-| 8 | Lối vào UI | **Traefik theo tên miền con + 1 ssh tunnel**; không dùng Knox; SSO Keycloak ở giai đoạn 2 | mục 3.3, [QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md) |
+| 7 | Giám sát | Prometheus + Grafana + Filebeat **trong core**, theo dõi hiệu năng job; Grafana xem cả log (không dùng Kibana) | [thiết kế §15](thiet-ke-ha-tang-core.md) |
+| 8 | Lối vào UI | Giai đoạn 1: **cổng 127.0.0.1 + ssh tunnel** (file `~/.ssh/config` mẫu). Giai đoạn 2: Traefik + SSO Keycloak. Không dùng Knox | mục 3.3, [QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md) |
 
-### 2.1 Trino và Spark chia việc thế nào
+### 2.1 Spark và Trino
 
-| Việc | Trino | Spark |
-|---|---|---|
-| Truy vấn tương tác (Superset, chatbot, người dùng) | ✅ chính | ❌ chậm khởi động |
-| Biến đổi silver/gold bằng SQL (dbt) | ✅ chính (`dbt-trino`) | được (`dbt-spark`) nhưng cần Thrift Server |
-| Bảo trì bảng Iceberg (`optimize`, `expire_snapshots`, `remove_orphan_files`) | ✅ đủ dùng | ✅ đầy đủ hơn (`rewrite_manifests`, `rewrite_position_delete_files`…) |
-| Job rất nặng (join hàng tỷ dòng, quá RAM) | yếu — dễ hết bộ nhớ | ✅ có spill ra đĩa, chịu lỗi |
-| Python / ML / xử lý ngoài SQL | ❌ | ✅ PySpark |
-| Phương án dự phòng nạp bronze (nếu NiFi→Iceberg không đạt) | ❌ | ✅ |
+Dữ liệu chỉ có một bản (Iceberg trên MinIO, đăng ký ở Lakekeeper), nên mình chọn engine theo loại tải: **Spark lo phần ghi nặng, Trino lo phần đọc nhanh**.
 
-**Kết luận:** với NiFi ghi thẳng Iceberg và dbt chạy qua Trino, giai đoạn 1 **không bắt buộc có Spark**. Vẫn dựng Spark ở profile riêng `spark` (1 master + 1 worker, ~3 GB, server dư RAM), lý do:
-- là phương án dự phòng của QĐ-002;
-- nhóm lakehouse (luu_ly, thu_hien) có thể cần PySpark khi thiết kế luồng.
+- **Spark:** bronze → silver (làm sạch, dedupe, `MERGE` CDC, join lớn), bảo trì bảng Iceberg, backfill, ML.
+- **Trino:** silver → gold bằng dbt-trino, Superset, SQL ad-hoc, chatbot, OpenMetadata quét.
 
-Không ai dùng thì không bật. Giai đoạn 2 xem lại: không dùng thì bỏ, dùng nhiều thì tách cụm riêng.
+Lập luận đầy đủ ở [QĐ-005](quyet-dinh/005-spark-va-trino-chia-vai.md).
 
 ## 3. Kiến trúc đề xuất
 
@@ -70,7 +62,7 @@ flowchart LR
     TR["Trino<br/>query engine"]
     DBT["dbt-trino"]
     AF["Airflow"]
-    SP["Spark<br/>tuỳ chọn"]
+    SP["Spark<br/>bronze→silver, bảo trì"]
   end
 
   subgraph SRV["Phục vụ"]
@@ -85,10 +77,10 @@ flowchart LR
   N -.->|Dataset event| AF
   AF -.->|lên lịch| DBT
   AF -.->|bảo trì bảng| TR
-  AF -.->|job nặng| SP
+  AF -.->|SparkSubmit| SP
   DBT -->|SQL| TR
   TR <-->|đọc / ghi| ICE
-  SP <-.-> ICE
+  SP <-->|MERGE, compaction| ICE
   N -.->|metadata bảng| LK
   TR -.->|metadata bảng| LK
   TR --> SS
@@ -123,7 +115,6 @@ flowchart LR
   subgraph OBS["Vận hành · xuan_kien"]
     PR["Prometheus"] --> GF["Grafana"]
     FB["Filebeat"]
-    KB["Kibana"]
   end
 
   AF --> PG
@@ -140,23 +131,14 @@ flowchart LR
   PR -.->|scrape metrics| APPS
   PR -.->|scrape metrics| SHARED
   FB -.->|log mọi container| ES
-  ES --> KB
+  GF -->|xem log| ES
 ```
 
 ### 3.3 Truy cập giao diện
 
-```mermaid
-flowchart LR
-  U["Thành viên<br/>laptop"] -->|"ssh -L 8080:localhost:80"| SSH["Server nhóm<br/>chỉ mở cổng ssh"]
-  SSH --> RP["Traefik<br/>cổng 80, chỉ nghe localhost"]
-  RP --> UI1["airflow.localhost"]
-  RP --> UI2["nifi.localhost"]
-  RP --> UI3["superset.localhost"]
-  RP --> UI4["chat.localhost"]
-  RP --> UI5["grafana / kibana / minio / trino / kafka-ui / openmetadata / lakekeeper .localhost"]
-```
+Giai đoạn 1: mỗi UI mở một cổng trên `127.0.0.1` của server. Mỗi người dán file `~/.ssh/config` mẫu (khai `LocalForward` cho các cổng), sau đó chỉ cần `ssh lakehouse` rồi mở `http://localhost:<cổng>`. Bảng cổng ở [thiết kế §4](thiet-ke-ha-tang-core.md).
 
-Vì sao không dùng Apache Knox: xem [QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md). Trình duyệt tự trỏ `*.localhost` về máy mình, nên mỗi người chỉ cần một tunnel là mở được mọi UI theo tên miền con, không phải nhớ từng cổng.
+Giai đoạn 2: thêm Traefik và SSO Keycloak. Không dùng Apache Knox ([QĐ-004](quyet-dinh/004-cong-giao-dien-reverse-proxy.md)).
 
 ### 3.4 Serving system — chatbot multi-agent theo vai trò
 
@@ -206,18 +188,7 @@ Ngoại lệ không gộp: Airflow của OpenMetadata ingestion là **một Airf
 
 ## 5. Phân nhóm dịch vụ & tài nguyên
 
-Toàn bộ chạy ~ 20–24 GB RAM. Chia Compose **profiles** để bật theo nhu cầu (trên server chung thì bật hết; profile hữu ích khi chạy thử trên laptop):
-
-| Profile | Dịch vụ | RAM ước tính |
-|---|---|---|
-| `core` | postgres (pgvector), redis, minio (+ tạo bucket), lakekeeper (+ init), trino, reverse proxy | ~3 GB |
-| `orchestration` | airflow (api-server, scheduler, dag-processor, triggerer) + dbt-trino | ~3 GB |
-| `spark` | spark-master, spark-worker (tuỳ chọn) | ~3 GB |
-| `ingest` | kafka (KRaft, 1 broker), kafka-ui, nifi, DB nguồn mẫu | ~4 GB |
-| `bi` | superset | ~1 GB |
-| `catalog` | elasticsearch, openmetadata-server, openmetadata-ingestion | ~4–5 GB |
-| `observability` | prometheus, grafana, cadvisor, exporters, filebeat, kibana | ~2–3 GB |
-| `serving` | chỗ trống cho chatbot (xuan_kien tự thêm service) | tuỳ app |
+Danh sách dịch vụ, nhóm (profile), trần RAM/CPU và giới hạn đĩa: xem [thiết kế hạ tầng core §2, §16](thiet-ke-ha-tang-core.md). Tổng trần khoảng 35 GB / 43 GB.
 
 ### Server dùng chung của nhóm (khảo sát 30/11/2026)
 
@@ -232,7 +203,7 @@ Toàn bộ chạy ~ 20–24 GB RAM. Chia Compose **profiles** để bật theo n
 | `vm.max_map_count` | 1048576 | Đã đủ cho Elasticsearch (≥ 262144) |
 | `vm.swappiness` | 60 | Nên hạ về 10 cho Elasticsearch/Kafka (hỏi quản trị) |
 | `ulimit -n` | 1024 | Không đổi máy; đặt `ulimits.nofile=65536` trong compose cho ES/Kafka/NiFi |
-| Mạng | IP nội bộ, chỉ mở cổng 22; vào qua ssh (Tailscale) | Giao diện web mở bằng `ssh -L` qua reverse proxy (mục 3.3) |
+| Mạng | IP nội bộ, chỉ mở cổng 22; vào qua ssh (Tailscale) | Giao diện web mở bằng ssh tunnel (mục 3.3) |
 
 ## 6. Quy ước kỹ thuật
 
@@ -242,7 +213,7 @@ Toàn bộ chạy ~ 20–24 GB RAM. Chia Compose **profiles** để bật theo n
 - **MinIO**: bản community đã ngừng phát hành image dựng sẵn từ cuối 2025 → ghim bản phát hành cuối cùng, hoặc cân nhắc thay bằng SeaweedFS/Garage nếu cần cập nhật bảo mật. Phải hỗ trợ STS (cho vended credentials). Chốt ở P0.
 - Bí mật chỉ nằm trong `.env` (không commit); repo có `.env.example`. Không truyền mật khẩu trên dòng lệnh. Khoá mã hoá (Lakekeeper, Fernet của OM, khoá ký JWT của OM) **tự sinh riêng**, không dùng giá trị mặc định trong compose mẫu, và phải sao lưu.
 - Mọi dịch vụ có `healthcheck`, `depends_on: condition: service_healthy`, giới hạn `mem_limit`.
-- Cổng các dịch vụ chỉ bind `127.0.0.1` trên server; ra ngoài duy nhất qua reverse proxy + ssh tunnel.
+- Cổng các dịch vụ chỉ bind `127.0.0.1` trên server; ra ngoài duy nhất qua ssh tunnel.
 - Dữ liệu ở named volume; có lệnh `make down` (giữ dữ liệu) và `make clean` (xoá sạch) tách biệt.
 - Các bài học vận hành đưa vào cấu hình mặc định ngay từ đầu:
   - Kafka: đặt `retention.bytes` + `retention.ms` hợp lý — retention chỉ theo thời gian dài dễ làm đầy đĩa broker.
@@ -253,21 +224,21 @@ Toàn bộ chạy ~ 20–24 GB RAM. Chia Compose **profiles** để bật theo n
 
 ## 7. Lộ trình triển khai
 
-Mỗi bước có **tiêu chí xong** — kiểm được bằng lệnh/script trong `scripts/`.
+Hạ tầng core giai đoạn 1 build theo các bước B0–B6, mỗi bước có bài kiểm riêng. Chi tiết ở [thiết kế hạ tầng core §20](thiet-ke-ha-tang-core.md):
 
-| Bước | Nội dung | Tiêu chí xong |
-|---|---|---|
-| **P0 Nền tảng** | Khung repo, `.env.example`, Makefile, network, postgres+pgvector (init tạo DB+role cho mọi app), redis, minio (+ bucket, STS), reverse proxy | `make up-core` lên healthy; mỗi app login được DB của mình; thấy bucket |
-| **P1 Lakehouse lõi** | lakekeeper (+ init bootstrap/warehouse, vended credentials), trino (catalog `iceberg` kiểu REST) | Trino tạo/đọc/ghi bảng Iceberg qua Lakekeeper; bảng còn sau restart ([QĐ-001](quyet-dinh/001-iceberg-catalog-lakekeeper.md)) |
-| **P2 Ingest** | **POC NiFi→Iceberg trước** ([QĐ-002](quyet-dinh/002-nifi-ghi-thang-iceberg.md)); Kafka KRaft + Kafka UI, NiFi 2.x, DB nguồn mẫu, producer mẫu | POC đạt (hoặc chốt dự phòng); topic mẫu và bảng mẫu vào được bronze |
-| **P3 Điều phối** | Airflow (LocalExecutor, image tự build có dbt-trino + provider Trino), khung dự án dbt bronze/silver/gold, DAG mẫu nghe Dataset event + DAG bảo trì bảng | NiFi ghi bronze ⇒ DAG dbt tự chạy ⇒ silver/gold có dữ liệu |
-| **P4 Catalog** | Elasticsearch, OpenMetadata server + ingestion; connector Trino, Kafka, NiFi, Airflow, Superset; bot `nifi-bot`, classification `Ingest`, custom property ([QĐ-003](quyet-dinh/003-metadata-driven-openmetadata.md)); chuyển luồng batch mẫu sang đọc danh sách từ OM | Gắn tag một bảng trên OM ⇒ lần chạy sau NiFi tự nạp bảng đó |
-| **P5 BI** | Superset kết nối Trino, 1 dashboard mẫu trên gold | Mở dashboard có số |
-| **P6 Quan sát** | Prometheus (cadvisor, exporters PG/Kafka/ES, metrics NiFi/Trino/MinIO/Airflow statsd), Grafana, Filebeat → ES, Kibana | Dashboard tổng thể có dữ liệu; tìm được log mọi container trong Kibana |
-| **P7 Hạ tầng cho chatbot** | User/role chỉ đọc theo vai trò trên Trino, OM (bot + MCP), ES; DB `serving` + pgvector; profile `serving` trống | Mỗi vai trò chỉ đọc được đúng phần của mình (script kiểm) |
-| (tuỳ chọn) **Spark** | spark master/worker + Iceberg runtime trỏ Lakekeeper | Spark đọc/ghi được bảng Trino tạo |
+| Bước | Nội dung |
+|---|---|
+| B0 | Nền |
+| B1 | Lakekeeper + Trino + Spark |
+| B2 | Giám sát |
+| B3 | Airflow + dbt |
+| B4 | Kafka + NiFi |
+| B5 | Superset |
+| B6 | OpenMetadata |
 
-P0–P3 là xương sống, làm trước để luu_ly, thu_hien bắt đầu viết luồng. P4 bắt đầu được sau P1 (OM độc lập). P6, P7 làm song song sau P4.
+Sau core:
+- **Luồng thật:** nguồn → Kafka/NiFi → bronze, metadata-driven qua OpenMetadata ([QĐ-003](quyet-dinh/003-metadata-driven-openmetadata.md)). Chốt sau buổi họp 01/12.
+- **Hạ tầng cho chatbot:** user/role chỉ đọc theo vai trò trên Trino, OM (bot + MCP) và ES; DB `serving` + pgvector (mục 3.4).
 
 ## 8. Để giai đoạn 2 (nâng cấp)
 
@@ -277,7 +248,7 @@ P0–P3 là xương sống, làm trước để luu_ly, thu_hien bắt đầu vi
 - NiFi cluster; Airflow CeleryExecutor (dùng Redis chung) hoặc chuyển K8s.
 - TLS, quản lý bí mật (Vault).
 - Sao lưu PG (gồm DB `lakekeeper`, `openmetadata` + các khoá mã hoá) và kiểm khôi phục định kỳ.
-- Xem lại Spark: bỏ hay tách cụm riêng.
+- Spark: chuyển sang Spark Connect hoặc Kubernetes khi tải tăng.
 - Chuyển từ Compose sang Kubernetes nếu cần mở rộng.
 
 ## 9. Câu hỏi cần chốt
