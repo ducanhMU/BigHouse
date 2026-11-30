@@ -62,6 +62,11 @@ services:
     command:
       - |
         set -e
+        # Chờ Trino nhận query (tránh lúc Trino vừa được tạo lại)
+        for i in $$(seq 1 60); do
+          trino --server https://trino:8443 --insecure --user admin --password --execute "SELECT 1" >/dev/null 2>&1 && break
+          sleep 3
+        done
         for s in bronze silver gold; do
           trino --server https://trino:8443 --insecure --user admin --password \
             --execute "CREATE SCHEMA IF NOT EXISTS iceberg.$$s"

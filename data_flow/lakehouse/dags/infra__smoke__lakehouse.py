@@ -7,7 +7,7 @@ check_gold    : gold có dữ liệu
 
 Cũng là mẫu tham khảo khi viết DAG thật: dùng conn `trino_default`, `spark_default`, pool `spark`.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
 from airflow.providers.common.sql.operators.sql import SQLCheckOperator, SQLExecuteQueryOperator
@@ -25,6 +25,8 @@ with DAG(
     catchup=False,
     tags=["infra", "smoke"],
     doc_md=__doc__,
+    # Thử lại khi dịch vụ vừa khởi động lại (vd Trino chưa nạp xong xác thực)
+    default_args={"retries": 2, "retry_delay": timedelta(seconds=30)},
 ) as dag:
     trino_bronze = SQLExecuteQueryOperator(
         task_id="trino_bronze",
