@@ -1,0 +1,29 @@
+# Kết nối Trino. Mật khẩu lấy từ biến môi trường (Airflow đã có sẵn).
+# target prod: ghi đúng schema khai trong model (gold...). target dev: mọi model ghi vào dev_<tên>.
+lakehouse:
+  target: "{{ env_var('DBT_TARGET', 'prod') }}"
+  outputs:
+    prod:
+      type: trino
+      method: ldap
+      user: "{{ env_var('DBT_TRINO_USER') }}"
+      password: "{{ env_var('DBT_TRINO_PASSWORD') }}"
+      host: "{{ env_var('DBT_TRINO_HOST', 'trino') }}"
+      port: 8443
+      http_scheme: https
+      cert: false
+      database: iceberg
+      schema: gold
+      threads: 4
+    dev:
+      type: trino
+      method: ldap
+      user: "{{ env_var('DBT_TRINO_USER') }}"
+      password: "{{ env_var('DBT_TRINO_PASSWORD') }}"
+      host: "{{ env_var('DBT_TRINO_HOST', 'trino') }}"
+      port: 8443
+      http_scheme: https
+      cert: false
+      database: iceberg
+      schema: "dev_{{ env_var('DBT_DEV_USER', 'local') }}"
+      threads: 2

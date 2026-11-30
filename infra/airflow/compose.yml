@@ -1,1 +1,133 @@
-services: {}
+# Airflow 3 (LocalExecutor). DAG/job/dbt mount từ data_flow/lakehouse/ — vùng của nhóm luồng dữ liệu.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+x-airflow: &airflow
+  image: lakehouse/airflow:3.3.2
+  profiles: [orchestration]
+  restart: unless-stopped
+  logging: *logging
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${PG_AIRFLOW_PASSWORD}@postgres:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__PARALLELISM: "16"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: utc
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__API_AUTH__JWT_ISSUER: lakehouse
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__METRICS__STATSD_ON: "true"
+    AIRFLOW__METRICS__STATSD_HOST: statsd-exporter
+    AIRFLOW__METRICS__STATSD_PORT: "9125"
+    AIRFLOW__METRICS__STATSD_PREFIX: airflow
+    # Kết nối dùng chung (không lưu trong DB, đổi bằng .env)
+    AIRFLOW_CONN_TRINO_DEFAULT: '{"conn_type": "trino", "host": "trino", "port": 8443, "login": "etl", "password": "${TRINO_ETL_PASSWORD}", "extra": {"protocol": "https", "verify": false, "catalog": "iceberg"}}'
+    AIRFLOW_CONN_SPARK_DEFAULT: '{"conn_type": "spark", "host": "spark://spark-master", "port": 7077}'
+    # Spark driver chạy trong container scheduler (client mode)
+    SPARK_CONF_DIR: /opt/airflow/spark-conf
+    SPARK_LOCAL_HOSTNAME: airflow-scheduler
+    AWS_ACCESS_KEY_ID: spark
+    AWS_SECRET_ACCESS_KEY: ${S3_SPARK_SECRET}
+    AWS_REGION: ${S3_REGION}
+    # dbt (chạy bằng /opt/dbt-venv/bin/dbt)
+    DBT_PROFILES_DIR: /opt/airflow/dbt
+    DBT_PROJECT_DIR: /opt/airflow/dbt
+    DBT_TARGET_PATH: /tmp/dbt-target
+    DBT_LOG_PATH: /tmp/dbt-logs
+    DBT_TRINO_USER: etl
+    DBT_TRINO_PASSWORD: ${TRINO_ETL_PASSWORD}
+  volumes:
+    - ../../data_flow/lakehouse/dags:/opt/airflow/dags:ro
+    - ../../data_flow/lakehouse/spark_jobs:/opt/airflow/spark_jobs:ro
+    - ../../data_flow/lakehouse/dbt:/opt/airflow/dbt:ro
+    - ../spark/conf:/opt/airflow/spark-conf:ro
+    - airflow-logs:/opt/airflow/logs
+  depends_on: &airflow-deps
+    airflow-init: {condition: service_completed_successfully}
+
+services:
+  airflow-init:
+    <<: *airflow
+    build:
+      context: .
+      args:
+        AIRFLOW_BASE_IMAGE: ${AIRFLOW_BASE_IMAGE}
+        SPARK_VERSION: ${SPARK_VERSION}
+        ICEBERG_VERSION: ${ICEBERG_VERSION}
+    restart: "no"
+    user: "0:0"
+    environment:
+      <<: *airflow-env
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+      AIRFLOW_NIFI_PASSWORD: ${AIRFLOW_NIFI_PASSWORD}
+      AIRFLOW_SERVING_OPS_PASSWORD: ${AIRFLOW_SERVING_OPS_PASSWORD}
+    entrypoint: ["/bin/bash", "/init.sh"]
+    volumes:
+      - ./init.sh:/init.sh:ro
+      - airflow-logs:/opt/airflow/logs
+    depends_on:
+      pg-init: {condition: service_completed_successfully}
+
+  airflow-apiserver:
+    <<: *airflow
+    pull_policy: never
+    command: api-server
+    ports:
+      - "${BIND_IP}:8081:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1g
+
+  airflow-scheduler:
+    <<: *airflow
+    pull_policy: never
+    command: scheduler
+    hostname: airflow-scheduler          # driver Spark lắng nghe ở đây (client mode)
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8974/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    depends_on:
+      <<: *airflow-deps
+      airflow-apiserver: {condition: service_healthy}
+    mem_limit: 3g
+
+  airflow-dag-processor:
+    <<: *airflow
+    pull_policy: never
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+    mem_limit: 1g
+
+  airflow-triggerer:
+    <<: *airflow
+    pull_policy: never
+    command: triggerer
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 20s
+      retries: 10
+      start_period: 30s
+    mem_limit: 768m
+
+volumes:
+  airflow-logs:

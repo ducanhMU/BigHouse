@@ -9,7 +9,7 @@ EXAMPLE=.env.example
 ENV=.env
 umask 077
 touch "$ENV"
-mkdir -p secrets && chmod 700 secrets
+mkdir -p secrets && chmod 711 secrets   # 711: container đọc được file được cấp, không liệt kê được thư mục
 
 rand()   { openssl rand -hex 16; }                                  # 32 ký tự hex
 fernet() { openssl rand -base64 32 | tr '+/' '-_'; }                 # khoá Fernet (urlsafe base64)
@@ -24,6 +24,7 @@ while IFS= read -r line; do
     __GEN__)        val="$(rand)" ;;
     __GEN_FERNET__) val="$(fernet)" ;;
     __GEN_KAFKA__)  val="$(kafka_id)" ;;
+    __GEN_STRONG__) val="$(rand)Aa1!" ;;                       # cho hệ thống đòi chữ hoa + ký tự đặc biệt
   esac
   printf '%s=%s\n' "$key" "$val" >> "$ENV"
   added=$((added+1))
@@ -35,6 +36,14 @@ chmod 600 "$ENV"
 val() { grep "^$1=" "$ENV" | head -1 | cut -d= -f2-; }
 printf '%s' "$(val TRINO_MONITOR_PASSWORD)" > secrets/trino_monitor_password
 [ -f secrets/trino-users.txt ] || printf '# user:mật_khẩu — user Trino cá nhân (tạo bằng infra/scripts/tao-tai-khoan.sh)\n' > secrets/trino-users.txt
-chmod 600 secrets/*; chmod 644 secrets/trino_monitor_password
+# Cặp khoá RSA ký JWT của OpenMetadata (không dùng khoá mặc định có trong image)
+if [ ! -f secrets/om_private_key.der ]; then
+  openssl genrsa -out secrets/om_key.pem 2048 2>/dev/null
+  openssl pkcs8 -topk8 -inform PEM -outform DER -in secrets/om_key.pem -out secrets/om_private_key.der -nocrypt
+  openssl rsa -in secrets/om_key.pem -pubout -outform DER -out secrets/om_public_key.der 2>/dev/null
+  rm -f secrets/om_key.pem
+  echo "Đã sinh cặp khoá RSA cho OpenMetadata (secrets/om_*.der)"
+fi
+chmod 600 secrets/*; chmod 644 secrets/trino_monitor_password secrets/om_public_key.der secrets/om_private_key.der
 echo "Đã thêm $added biến vào $ENV (biến cũ giữ nguyên)."
 echo "NHỚ: sao lưu .env và secrets/ ra ngoài server — mất khoá mã hoá là mất dữ liệu catalog."

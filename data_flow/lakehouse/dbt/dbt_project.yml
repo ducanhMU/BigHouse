@@ -1,0 +1,11 @@
+name: lakehouse
+version: "1.0.0"
+profile: lakehouse
+model-paths: ["models"]
+macro-paths: ["macros"]
+
+models:
+  lakehouse:
+    +materialized: table
+    smoke:
+      +schema: gold

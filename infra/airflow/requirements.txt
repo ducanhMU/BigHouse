@@ -1,0 +1,4 @@
+# Thư viện thêm vào image Airflow. Cần thêm gì: mở issue "Yêu cầu hạ tầng".
+apache-airflow-providers-apache-spark
+apache-airflow-providers-trino
+apache-airflow-providers-common-sql

@@ -1,0 +1,9 @@
+version: 2
+models:
+  - name: smoke_summary
+    description: "Bảng kiểm hệ thống: số đơn và doanh thu theo trạng thái (dữ liệu mẫu tpch)."
+    columns:
+      - name: orderstatus
+        tests: [not_null, unique]
+      - name: orders
+        tests: [not_null]

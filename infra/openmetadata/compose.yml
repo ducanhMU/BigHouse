@@ -1,1 +1,131 @@
-services: {}
+# OpenMetadata 2.1: catalog + lineage + bộ điều khiển ingestion (QĐ-003).
+# DB: PG `openmetadata`; search: Elasticsearch (index tiền tố "om"); ingestion: Airflow riêng (DB `om_airflow`).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+x-om-env: &om-env
+  SERVER_PORT: "8585"
+  SERVER_ADMIN_PORT: "8586"
+  LOG_LEVEL: INFO
+  OPENMETADATA_CLUSTER_NAME: lakehouse
+  # Đăng nhập: basic (user/mật khẩu trong OM). Gđ 2: OIDC qua Keycloak
+  AUTHENTICATION_PROVIDER: basic
+  AUTHENTICATION_PUBLIC_KEYS: "[http://openmetadata:8585/api/v1/system/config/jwks]"
+  AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
+  AUTHORIZER_ADMIN_PRINCIPALS: "[admin]"
+  AUTHORIZER_PRINCIPAL_DOMAIN: open-metadata.org
+  # Khoá ký JWT riêng (secrets/om_*.der), không dùng khoá mặc định trong image
+  RSA_PUBLIC_KEY_FILE_PATH: /opt/openmetadata/secrets/om_public_key.der
+  RSA_PRIVATE_KEY_FILE_PATH: /opt/openmetadata/secrets/om_private_key.der
+  JWT_ISSUER: open-metadata.org
+  JWT_KEY_ID: ${OM_JWT_KEY_ID}
+  FERNET_KEY: ${OM_FERNET_KEY}
+  SECRET_MANAGER: db
+  # Database
+  DB_DRIVER_CLASS: org.postgresql.Driver
+  DB_SCHEME: postgresql
+  DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+  DB_USER: openmetadata
+  DB_USER_PASSWORD: ${PG_OPENMETADATA_PASSWORD}
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  OM_DATABASE: openmetadata
+  # Elasticsearch (user `openmetadata` chỉ có quyền trên index om_*)
+  SEARCH_TYPE: elasticsearch
+  ELASTICSEARCH_HOST: elasticsearch
+  ELASTICSEARCH_PORT: "9200"
+  ELASTICSEARCH_SCHEME: http
+  ELASTICSEARCH_USER: openmetadata
+  ELASTICSEARCH_PASSWORD: ${ES_OPENMETADATA_PASSWORD}
+  ELASTICSEARCH_CLUSTER_ALIAS: om
+  # Airflow ingestion riêng
+  PIPELINE_SERVICE_CLIENT_ENABLED: "true"
+  PIPELINE_SERVICE_CLIENT_CLASS_NAME: org.openmetadata.service.clients.pipeline.airflow.AirflowRESTClient
+  PIPELINE_SERVICE_CLIENT_ENDPOINT: http://openmetadata-ingestion:8080
+  PIPELINE_SERVICE_CLIENT_VERIFY_SSL: no-ssl
+  SERVER_HOST_API_URL: http://openmetadata:8585/api
+  AIRFLOW_USERNAME: ${OM_AIRFLOW_USER}
+  AIRFLOW_PASSWORD: ${OM_AIRFLOW_PASSWORD}
+  OPENMETADATA_HEAP_OPTS: -Xmx1G -Xms1G
+  MASK_PASSWORDS_API: "true"
+
+x-om: &om
+  image: ${OM_SERVER_IMAGE}
+  profiles: [catalog]
+  logging: *logging
+  environment: *om-env
+  volumes:
+    - ../../secrets/om_public_key.der:/opt/openmetadata/secrets/om_public_key.der:ro
+    - ../../secrets/om_private_key.der:/opt/openmetadata/secrets/om_private_key.der:ro
+
+services:
+  openmetadata-migrate:
+    <<: *om
+    restart: "no"
+    command: ["./bootstrap/openmetadata-ops.sh", "migrate"]
+    depends_on:
+      pg-init: {condition: service_completed_successfully}
+      es-init: {condition: service_completed_successfully}
+
+  openmetadata:
+    <<: *om
+    restart: unless-stopped
+    ports:
+      - "${BIND_IP}:8585:8585"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8586/healthcheck >/dev/null 2>&1 || curl -sf http://localhost:8586/healthcheck >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 60s
+    depends_on:
+      openmetadata-migrate: {condition: service_completed_successfully}
+    mem_limit: 2g
+
+  openmetadata-ingestion:
+    image: ${OM_INGESTION_IMAGE}
+    profiles: [catalog]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__OPENMETADATA_AIRFLOW_APIS__DAG_GENERATED_CONFIGS: /opt/airflow/dag_generated_configs
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      AIRFLOW_DB: om_airflow
+      DB_USER: om_airflow
+      DB_SCHEME: postgresql+psycopg2
+      DB_PASSWORD: ${PG_OM_AIRFLOW_PASSWORD}
+      AIRFLOW_ADMIN_USER: ${OM_AIRFLOW_USER}
+      AIRFLOW_ADMIN_PASSWORD: ${OM_AIRFLOW_PASSWORD}
+    entrypoint: /bin/bash
+    command: ["/opt/airflow/ingestion_dependency.sh"]
+    volumes:
+      - om-ingestion-dag-configs:/opt/airflow/dag_generated_configs
+      - om-ingestion-dags:/opt/airflow/dags
+      - om-ingestion-tmp:/tmp
+    ports:
+      - "${BIND_IP}:8083:8080"
+    depends_on:
+      openmetadata: {condition: service_healthy}
+    mem_limit: 2g
+
+  # Job: đổi mật khẩu admin mặc định, tạo classification Ingest + custom property điều khiển luồng nạp
+  openmetadata-init:
+    image: ${CURL_IMAGE}
+    profiles: [catalog]
+    restart: "no"
+    logging: *logging
+    user: root
+    env_file: ../../.env
+    volumes:
+      - ./init.sh:/init.sh:ro
+    entrypoint: ["/bin/sh", "/init.sh"]
+    depends_on:
+      openmetadata: {condition: service_healthy}
+
+volumes:
+  om-ingestion-dag-configs:
+  om-ingestion-dags:
+  om-ingestion-tmp:

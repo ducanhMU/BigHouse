@@ -1,1 +1,79 @@
-services: {}
+# NiFi 2.x (1 node, single-user, HTTPS tự ký). Vận hành: duc_anh. Flow export lưu ở data_flow/ingestion/nifi_flows/
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+services:
+  # Job: tải driver JDBC vào volume dùng chung /opt/nifi/jdbc (không symlink)
+  nifi-jdbc-init:
+    image: ${CURL_IMAGE}
+    profiles: [ingest]
+    restart: "no"
+    logging: *logging
+    user: root
+    volumes:
+      - nifi-jdbc:/jdbc
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        f=/jdbc/postgresql-${PG_JDBC_VERSION}.jar
+        [ -s "$$f" ] || curl -sfL -o "$$f" https://repo1.maven.org/maven2/org/postgresql/postgresql/${PG_JDBC_VERSION}/postgresql-${PG_JDBC_VERSION}.jar
+        chown -R 1000:1000 /jdbc
+        ls -la /jdbc
+
+  nifi:
+    image: ${NIFI_IMAGE}
+    profiles: [ingest]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      SINGLE_USER_CREDENTIALS_USERNAME: ${NIFI_USERNAME}
+      SINGLE_USER_CREDENTIALS_PASSWORD: ${NIFI_PASSWORD}
+      NIFI_SENSITIVE_PROPS_KEY: ${NIFI_SENSITIVE_PROPS_KEY}
+      NIFI_WEB_HTTPS_HOST: 0.0.0.0
+      NIFI_WEB_HTTPS_PORT: "8443"
+      NIFI_WEB_PROXY_HOST: localhost:8443,127.0.0.1:8443,nifi:8443,localhost:8444,127.0.0.1:8444
+      NIFI_JVM_HEAP_INIT: 1g
+      NIFI_JVM_HEAP_MAX: 2g
+      TZ: UTC
+    # Giới hạn content archive trước khi khởi động (bài học: archive từng chiếm hàng trăm GB)
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        p=/opt/nifi/nifi-current/conf/nifi.properties
+        sed -i -e 's|^nifi.content.repository.archive.max.retention.period=.*|nifi.content.repository.archive.max.retention.period=6 hours|' \
+               -e 's|^nifi.content.repository.archive.max.usage.percentage=.*|nifi.content.repository.archive.max.usage.percentage=20%|' "$$p"
+        exec /opt/nifi/scripts/start.sh
+    volumes:
+      - nifi-conf:/opt/nifi/nifi-current/conf
+      - nifi-state:/opt/nifi/nifi-current/state
+      - nifi-database:/opt/nifi/nifi-current/database_repository
+      - nifi-flowfile:/opt/nifi/nifi-current/flowfile_repository
+      - nifi-content:/opt/nifi/nifi-current/content_repository
+      - nifi-provenance:/opt/nifi/nifi-current/provenance_repository
+      - nifi-logs:/opt/nifi/nifi-current/logs
+      - nifi-jdbc:/opt/nifi/jdbc:ro
+    ports:
+      - "${BIND_IP}:8444:8443"      # 8443 của host đã dành cho Trino
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/nifi-api/access/config | grep -q 200"]
+      interval: 20s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    depends_on:
+      nifi-jdbc-init: {condition: service_completed_successfully}
+      pg-init: {condition: service_completed_successfully}
+    mem_limit: 3g
+    cpus: 2
+
+volumes:
+  nifi-conf:
+  nifi-state:
+  nifi-database:
+  nifi-flowfile:
+  nifi-content:
+  nifi-provenance:
+  nifi-logs:
+  nifi-jdbc:
