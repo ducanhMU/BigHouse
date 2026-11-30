@@ -1,1 +1,11 @@
+# Service của serving system (xuan_kien). Tên service bắt đầu bằng "serving-".
+# Ví dụ:
+# services:
+#   serving-chatbot:
+#     build: ./chatbot
+#     profiles: [serving]
+#     restart: unless-stopped
+#     environment:
+#       PG_DSN: postgresql://serving:${PG_SERVING_PASSWORD}@postgres:5432/serving
+#     ports: ["${BIND_IP}:8501:8501"]
 services: {}

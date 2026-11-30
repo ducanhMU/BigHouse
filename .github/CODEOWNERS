@@ -1,0 +1,11 @@
+# Người duyệt PR theo thư mục (thay bằng GitHub username thật của từng người)
+/infra/                  @ducanhMU
+/docker-compose.yml      @ducanhMU
+/.env.example            @ducanhMU
+/Makefile                @ducanhMU
+/data_flow/ingestion/    @ducanhMU
+# /data_flow/sources/    @<thu_hien> @<luu_ly>
+# /data_flow/lakehouse/  @<thu_hien> @<luu_ly>
+# /data_flow/bi/         @<thu_hien> @<luu_ly>
+# /observability/        @<xuan_kien>
+# /serving_system/       @<xuan_kien>

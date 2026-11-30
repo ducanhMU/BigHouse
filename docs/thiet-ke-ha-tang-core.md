@@ -5,6 +5,8 @@
 > **Ngoài phạm vi:** nguồn dữ liệu → Kafka (chốt sau buổi họp 01/12), luồng dữ liệu thật, mô hình dbt/job Spark thật, dashboard nghiệp vụ, chatbot.
 >
 > Các mục đánh dấu 🔧 là chỗ còn cần chốt.
+>
+> **Cập nhật 30/11/2026:** đã build và kiểm trên máy. Phiên bản chính xác ghim trong `.env.example`; cổng thực tế ở [infra/README.md](../infra/README.md). Khác so với bản thiết kế: Elasticsearch/Filebeat 9.3.8 (OM 2.1 yêu cầu), NiFi mở cổng 8444, Trino có thêm HTTPS 8443 (client Python chỉ gửi mật khẩu qua HTTPS), Kafka UI chỉ xem.
 
 ## 1. Tổng thể
 
@@ -90,8 +92,8 @@ flowchart TB
 | ingest | `nifi` | `apache/nifi` 2.x (bản có `PutIcebergRecord`) | Ingest |
 | **orchestration** | `airflow-init`, `airflow-apiserver`, `-scheduler`, `-dag-processor`, `-triggerer` | tự build `apache/airflow:3.x` + Java 17 + pyspark + dbt-trino | Điều phối |
 | **bi** | `superset-init`, `superset` | tự build `apache/superset` + driver Trino | BI |
-| **catalog** | `elasticsearch` + job `es-init` | `elasticsearch:8.x` 🔧 (theo bản OM hỗ trợ) | Search của OM + kho log |
-| catalog | `openmetadata-migrate`, `openmetadata`, `openmetadata-ingestion` | `openmetadata/server`, `openmetadata/ingestion` 2.0.x 🔧 | Catalog |
+| **catalog** | `elasticsearch` + job `es-init` | `elasticsearch:9.3.8` (OM 2.1 dùng ES 9.3) | Search của OM + kho log |
+| catalog | `openmetadata-migrate`, `openmetadata`, `openmetadata-ingestion`, job `-init`, `-register` | `openmetadata/server`, `openmetadata/ingestion` 2.1.1 | Catalog |
 | **observability** | `prometheus`, `grafana` | `prom/prometheus` 3.x, `grafana/grafana` | Metrics, dashboard (cảnh báo để sau) |
 | observability | `cadvisor`, `node-exporter`, `statsd-exporter` | | Thu metrics nền (container, máy chủ, Airflow). Exporter khác thêm sau theo hướng dẫn |
 | observability | `filebeat` | `elastic/filebeat` (cùng bản ES) | Thu log container → ES |
@@ -142,7 +144,7 @@ Mọi cổng đều bind `127.0.0.1` trên server:
 | 8090 / 18080 | Spark master UI / Spark History | — |
 | 8081 | Airflow | admin trong `.env` |
 | 8082 | Kafka UI | user/pass trong `.env` |
-| 8443 | NiFi (HTTPS tự ký) | single-user NiFi |
+| 8444 | NiFi (HTTPS tự ký) — https://localhost:8444/nifi | single-user NiFi (8443 đã dành cho Trino HTTPS) |
 | 8088 | Superset | admin trong `.env` |
 | 8585 | OpenMetadata | admin OM |
 | 8083 | Airflow của OM ingestion | admin trong `.env` |

@@ -1,0 +1,5 @@
+# <user Linux> <service được restart>   — cấp quyền theo vùng (docs/quy-tac-dung-chung.md §2)
+# <user> deploy-serving                 — được chạy `lh deploy serving`
+# Ví dụ (bỏ dấu # khi đã có service):
+# xuan_kien deploy-serving
+# xuan_kien serving-chatbot

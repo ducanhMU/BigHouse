@@ -1,0 +1,26 @@
+# Mẫu ~/.ssh/config trên laptop. Thay <...> rồi: ssh lakehouse  -> mở các UI ở http://localhost:<cổng>
+# Trùng cổng trên laptop thì đổi số BÊN TRÁI của dòng LocalForward.
+Host lakehouse
+  HostName <tên máy Tailscale của server>
+  Port <cổng ssh>
+  User <tài khoản Linux của bạn>
+  ProxyCommand openssl s_client -quiet -connect %h:%p -servername %h
+  ServerAliveInterval 30
+  ExitOnForwardFailure yes
+  LocalForward 8081  localhost:8081    # Airflow
+  LocalForward 8088  localhost:8088    # Superset
+  LocalForward 8585  localhost:8585    # OpenMetadata
+  LocalForward 3000  localhost:3000    # Grafana
+  LocalForward 8080  localhost:8080    # Trino UI
+  LocalForward 8443  localhost:8443    # Trino JDBC/CLI (HTTPS)
+  LocalForward 8090  localhost:8090    # Spark master
+  LocalForward 18080 localhost:18080   # Spark History
+  LocalForward 8082  localhost:8082    # Kafka UI
+  LocalForward 9001  localhost:9001    # Object storage console
+  LocalForward 8181  localhost:8181    # Lakekeeper
+  LocalForward 9090  localhost:9090    # Prometheus
+  LocalForward 5432  localhost:5432    # PostgreSQL (DBeaver)
+  # Chỉ người cần:
+  # LocalForward 8444  localhost:8444  # NiFi (https://localhost:8444/nifi)
+  # LocalForward 8083  localhost:8083  # Airflow của OpenMetadata
+  # LocalForward 9000  localhost:9000  # S3 API

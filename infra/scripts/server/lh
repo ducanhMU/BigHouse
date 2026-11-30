@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# lh — lệnh dùng chung cho thành viên (nhóm lh-dev) trên server, chạy qua sudo.
+# Chỉ cho phép một danh sách việc cố định; thành viên KHÔNG có quyền Docker trực tiếp.
+# Cài: sudo install -o root -g root -m 755 lh /usr/local/bin/lh   (xem thiet-lap-server.sh)
+set -euo pipefail
+
+DEPLOY=/opt/lakehouse                      # bản clone chạy chính (chỉ theo main)
+USER_NAME="${SUDO_USER:-$(id -un)}"
+USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+CLONE="$USER_HOME/lakehouse"               # clone riêng của từng người
+DC=(docker compose --project-directory "$DEPLOY")
+
+die() { echo "lh: $*" >&2; exit 1; }
+valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "tên không hợp lệ: $1"; }
+
+# Service được restart theo vùng (thêm dòng "<user> <service>" vào file này để cấp quyền)
+RESTART_ALLOW="$DEPLOY/infra/scripts/server/lh-restart-allow.txt"
+
+usage() {
+  cat <<'EOF'
+Cách dùng: lh <lệnh> [tham số]
+  status                         Trạng thái mọi service
+  logs <service> [--since 30m]   Xem log (thêm -f để theo dõi)
+  spark-submit <file.py> [args]  Chạy thử job Spark từ clone của bạn (~/lakehouse/data_flow/lakehouse/spark_jobs/)
+  dbt <lệnh dbt...>              Chạy dbt từ clone của bạn, target dev -> schema dev_<tên bạn>
+  restart <service>              Restart service bạn được giao (lh-restart-allow.txt)
+  deploy serving                 Áp serving_system/ từ main (xuan_kien)
+EOF
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  status)
+    "${DC[@]}" ps -a --format 'table {{.Service}}\t{{.Status}}' ;;
+
+  logs)
+    svc="${1:-}"; [ -n "$svc" ] || die "thiếu tên service"; valid_name "$svc"; shift
+    args=(--tail=300)
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -f) args+=(-f) ;;
+        --since) [[ "${2:-}" =~ ^[0-9]+[smhd]$ ]] || die "--since dạng 30m, 2h, 1d"; args+=(--since "$2"); shift ;;
+        *) die "tham số không hỗ trợ: $1" ;;
+      esac; shift
+    done
+    "${DC[@]}" logs "${args[@]}" "$svc" ;;
+
+  spark-submit)
+    f="${1:-}"; [ -n "$f" ] || die "thiếu file job"; shift
+    real="$(realpath -e -- "$f" 2>/dev/null)" || die "không thấy file: $f"
+    [[ "$real" == "$CLONE/data_flow/lakehouse/spark_jobs/"*.py ]] || die "chỉ chạy file .py trong $CLONE/data_flow/lakehouse/spark_jobs/"
+    for a in "$@"; do [[ "$a" =~ ^[A-Za-z0-9_.,=:/-]*$ ]] || die "tham số job không hợp lệ: $a"; done
+    echo "Chạy $real (người chạy: $USER_NAME). Nhớ: ghi vào dev_$USER_NAME, không ghi bronze/silver/gold."
+    cname="lh-dev-${USER_NAME//_/-}-$(date +%s)"   # executor gọi ngược về driver qua tên container này
+    "${DC[@]}" run --rm --no-deps -T --name "$cname" \
+      -e "SPARK_LOCAL_HOSTNAME=$cname" \
+      -v "$CLONE/data_flow/lakehouse/spark_jobs:/opt/airflow/spark_jobs_dev:ro" \
+      -e "LH_DEV_SCHEMA=dev_$USER_NAME" \
+      --entrypoint spark-submit airflow-scheduler \
+      --master spark://spark-master:7077 --name "dev_${USER_NAME}_$(basename "$real" .py)" \
+        --conf spark.cores.max=1 --conf spark.executor.memory=1g \
+        "/opt/airflow/spark_jobs_dev/${real#"$CLONE/data_flow/lakehouse/spark_jobs/"}" "$@" ;;
+
+  dbt)
+    [ $# -gt 0 ] || die "thiếu lệnh dbt (vd: lh dbt build --select my_model)"
+    case "$1" in build|run|test|compile|ls|list|debug|seed|show|docs) ;; *) die "lệnh dbt không hỗ trợ: $1" ;; esac
+    re_dbt='^[A-Za-z0-9_.,=:+*@/ -]*$'
+    for a in "$@"; do [[ "$a" =~ $re_dbt ]] || die "tham số dbt không hợp lệ: $a"; done
+    [ -d "$CLONE/data_flow/lakehouse/dbt" ] || die "không thấy $CLONE/data_flow/lakehouse/dbt"
+    "${DC[@]}" run --rm --no-deps -T \
+      -v "$CLONE/data_flow/lakehouse/dbt:/opt/airflow/dbt:ro" \
+      -e DBT_TARGET=dev -e "DBT_DEV_USER=$USER_NAME" \
+      --entrypoint /opt/dbt-venv/bin/dbt airflow-scheduler "$@" --project-dir /opt/airflow/dbt ;;
+
+  restart)
+    svc="${1:-}"; [ -n "$svc" ] || die "thiếu tên service"; valid_name "$svc"
+    grep -qxE "$USER_NAME[[:space:]]+$svc" "$RESTART_ALLOW" 2>/dev/null \
+      || die "$USER_NAME chưa được giao service '$svc' (xem $RESTART_ALLOW, liên hệ người làm hạ tầng)"
+    "${DC[@]}" restart "$svc" ;;
+
+  deploy)
+    [ "${1:-}" = serving ] || die "chỉ hỗ trợ: lh deploy serving"
+    grep -qxE "$USER_NAME[[:space:]]+deploy-serving" "$RESTART_ALLOW" 2>/dev/null || die "$USER_NAME chưa được giao deploy serving"
+    git -C "$DEPLOY" pull --ff-only
+    "${DC[@]}" -f "$DEPLOY/docker-compose.yml" up -d --build $("${DC[@]}" config --services 2>/dev/null | grep -E '^(serving|chatbot)' || true) ;;
+
+  ""|-h|--help|help) usage ;;
+  *) usage; exit 1 ;;
+esac

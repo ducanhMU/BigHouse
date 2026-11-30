@@ -1,0 +1,22 @@
+# OpenMetadata 2.1
+
+**Vai trò:** catalog + lineage cho cả nhóm; **bộ điều khiển ingestion** (tag `Ingest.*` + custom property trên bảng nguồn); nguồn tri thức cho chatbot (MCP có sẵn).
+**Phụ thuộc:** postgres (DB `openmetadata`, `om_airflow`), elasticsearch (index `om_*`), trino.
+
+## Truy cập
+| Cổng | Dùng để | Đăng nhập |
+|---|---|---|
+| 8585 | UI + REST API | `admin@open-metadata.org` / `OM_ADMIN_PASSWORD` |
+| 8083 | Airflow riêng chạy ingestion của OM | `OM_AIRFLOW_USER` / `OM_AIRFLOW_PASSWORD` |
+
+## Được tạo sẵn
+| Job | Tạo gì |
+|---|---|
+| `openmetadata-init` | Đổi mật khẩu admin mặc định; classification `Ingest` (tag `Daily`, `Hourly`); custom property trên bảng: `nifi_connection`, `ingest_mode`, `increment_column`, `fetch_filter`, `target_table` |
+| `openmetadata-register` | Service `lakehouse_trino` (Trino, user `openmetadata`) + pipeline quét metadata bronze/silver/gold **hằng ngày 03:00 UTC**, chạy ngay một lần |
+
+Khoá ký JWT riêng ở `secrets/om_*.der`; `OM_FERNET_KEY` mã hoá mật khẩu nguồn trong DB — **sao lưu cùng `.env`**.
+
+## Mở rộng
+- **Thêm nguồn DB để gắn tag điều khiển ingestion:** UI → Settings → Services → Databases → Add (dùng tài khoản **chỉ đọc** ở nguồn). Chỉ bật Metadata ingestion; **không** bật Profiler/Data Quality lên DB nguồn production.
+- **Bot cho NiFi / chatbot:** UI → Settings → Bots → tạo bot, gán role (NiFi: đọc; chatbot: Data Consumer), lấy JWT token.
