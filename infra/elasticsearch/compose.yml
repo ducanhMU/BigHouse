@@ -1,1 +1,48 @@
-services: {}
+# Elasticsearch 1 node: search của OpenMetadata + kho log (logs-docker-*). Có xác thực.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "50m", max-file: "3"}
+
+services:
+  elasticsearch:
+    image: ${ES_IMAGE}
+    profiles: [catalog, observability]
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.security.transport.ssl.enabled: "false"
+      action.destructive_requires_name: "true"
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+      memlock: {soft: -1, hard: -1}
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -u elastic:$$ELASTIC_PASSWORD http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 2500m
+    cpus: 2
+
+  # Job: ILM xoá log sau N ngày, template logs-docker-*, user/role. Chạy lại không tạo trùng.
+  es-init:
+    image: ${CURL_IMAGE}
+    profiles: [catalog, observability]
+    restart: "no"
+    logging: *logging
+    env_file: ../../.env
+    volumes:
+      - ./init.sh:/init.sh:ro
+    entrypoint: ["/bin/sh", "/init.sh"]
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+
+volumes:
+  es-data:

@@ -30,5 +30,11 @@ while IFS= read -r line; do
 done < "$EXAMPLE"
 
 chmod 600 "$ENV"
+
+# File mật khẩu cho dịch vụ đọc từ file (không qua biến môi trường)
+val() { grep "^$1=" "$ENV" | head -1 | cut -d= -f2-; }
+printf '%s' "$(val TRINO_MONITOR_PASSWORD)" > secrets/trino_monitor_password
+[ -f secrets/trino-users.txt ] || printf '# user:mật_khẩu — user Trino cá nhân (tạo bằng infra/scripts/tao-tai-khoan.sh)\n' > secrets/trino-users.txt
+chmod 600 secrets/*; chmod 644 secrets/trino_monitor_password
 echo "Đã thêm $added biến vào $ENV (biến cũ giữ nguyên)."
 echo "NHỚ: sao lưu .env và secrets/ ra ngoài server — mất khoá mã hoá là mất dữ liệu catalog."

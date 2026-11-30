@@ -1,0 +1,28 @@
+# Thu log mọi container -> Elasticsearch data stream logs-docker-lakehouse (ILM xoá sau N ngày)
+filebeat.inputs:
+  - type: filestream
+    id: docker-containers
+    paths: ["/var/lib/docker/containers/*/*.log"]
+    parsers:
+      - container: ~
+    prospector.scanner.symlinks: true
+
+processors:
+  - add_docker_metadata: ~
+  - rename:
+      fields: [{from: "container.labels.com_docker_compose_service", to: "service.name"}]
+      ignore_missing: true
+  - drop_fields:
+      fields: ["container.labels", "agent", "ecs", "host", "input", "log.file", "log.offset"]
+      ignore_missing: true
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  username: filebeat
+  password: ${ES_FILEBEAT_PASSWORD}
+  index: "logs-docker-lakehouse"
+
+setup.template.enabled: false
+setup.ilm.enabled: false
+logging.level: warning
+logging.metrics.enabled: false
