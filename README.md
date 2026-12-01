@@ -28,7 +28,9 @@ make help    # các lệnh khác
 Cần khoảng 28–35 GB RAM khi bật tất cả. Máy nhỏ hơn thì bật từng nhóm: `make up p=core,observability,orchestration`.
 Triển khai lên server: [docs/huong-dan/trien-khai-server.md](docs/huong-dan/trien-khai-server.md). Cổng và tài khoản: [infra/README.md](infra/README.md).
 
-## Trạng thái (30/11/2026)
+## Trạng thái (01/12/2026)
+
+Đã triển khai trên server dùng chung (Ubuntu 24.04, 8 vCPU, 43 GB RAM): 38 container, `make test` **11/11 OK**.
 
 | Bước | Nội dung | Trạng thái |
 |---|---|---|

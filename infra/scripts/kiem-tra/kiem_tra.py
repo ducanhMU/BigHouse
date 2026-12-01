@@ -223,10 +223,25 @@ def openmetadata():
     pw = base64.b64encode(E["OM_ADMIN_PASSWORD"].encode()).decode()
     _, r = http("POST", "http://127.0.0.1:8585/api/v1/users/login", {"email": "admin@open-metadata.org", "password": pw})
     h = {"Authorization": f"Bearer {r['accessToken']}"}
-    _, t = http("GET", "http://127.0.0.1:8585/api/v1/tables?service=lakehouse_trino&limit=100", headers=h)
-    fqns = [x["fullyQualifiedName"] for x in t.get("data", [])]
+    om = "http://127.0.0.1:8585/api/v1"
+
+    def bang():
+        _, t = http("GET", f"{om}/tables?service=lakehouse_trino&limit=100", headers=h)
+        return [x["fullyQualifiedName"] for x in t.get("data", [])]
+
+    fqns, ghi_chu = bang(), ""
+    if not any(f.endswith("gold.smoke_summary") for f in fqns):
+        # Lần dựng đầu: OM quét trước khi DAG smoke tạo bảng -> cho quét lại rồi chờ (tối đa ~5 phút)
+        _, p = http("GET", f"{om}/services/ingestionPipelines/name/lakehouse_trino.lakehouse_trino_metadata", headers=h)
+        http("POST", f"{om}/services/ingestionPipelines/trigger/{p['id']}", headers=h)
+        ghi_chu = " (đã cho OM quét lại)"
+        for _ in range(30):
+            time.sleep(10)
+            fqns = bang()
+            if any(f.endswith("gold.smoke_summary") for f in fqns):
+                break
     assert any(f.endswith("gold.smoke_summary") for f in fqns), fqns
-    return f"{len(fqns)} bảng trong service lakehouse_trino"
+    return f"{len(fqns)} bảng trong service lakehouse_trino{ghi_chu}"
 
 
 @check("11. Giám sát: Prometheus target + log trong ES", needs=("prometheus", "elasticsearch"))

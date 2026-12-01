@@ -1,5 +1,5 @@
 # Spark + Iceberg runtime + S3. Jar đóng sẵn trong image, không tải lúc chạy.
-ARG SPARK_BASE_IMAGE
+ARG SPARK_BASE_IMAGE=apache/spark:3.5.10-java17-python3
 FROM ${SPARK_BASE_IMAGE}
 ARG ICEBERG_VERSION
 USER root
