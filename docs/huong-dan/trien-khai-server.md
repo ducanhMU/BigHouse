@@ -11,7 +11,7 @@ Dành cho người làm hạ tầng (duc_anh). Làm một lần khi dựng serve
 ## 1. Cài Docker (quản trị, sudo)
 
 ```bash
-git clone https://github.com/ducanhMU/LakeHouse.git ~/lakehouse-setup
+git clone https://github.com/ducanhMU/BigHouse.git ~/lakehouse-setup
 sudo bash ~/lakehouse-setup/infra/scripts/server/cai-docker.sh ducanh
 ```
 
@@ -40,7 +40,7 @@ Kết quả:
 ## 3. Lấy code và sinh bí mật (ducanh)
 
 ```bash
-git clone https://github.com/ducanhMU/LakeHouse.git /opt/lakehouse
+git clone https://github.com/ducanhMU/BigHouse.git /opt/lakehouse
 cd /opt/lakehouse
 make env                       # sinh .env + secrets/ (mật khẩu, khoá)
 ```
