@@ -85,7 +85,7 @@ Thay đổi trong `infra/` **không** tự áp. Người làm hạ tầng chạy
 
 ## 7. Giao cho thành viên
 
-1. Gửi mỗi người file `infra/scripts/ssh-config.example` để cấu hình tunnel.
+1. Gửi mỗi người hướng dẫn [truy-cap-giao-dien.md](truy-cap-giao-dien.md) và tên máy + cổng ssh (qua kênh riêng, không ghi vào repo).
 2. Tài khoản từng hệ thống: xem `docs/quy-tac-dung-chung.md` §3. Giai đoạn đầu dùng tài khoản trong `.env`, chia qua kênh riêng, **không** qua chat nhóm.
 3. Người được giao restart service: thêm dòng vào `infra/scripts/server/lh-restart-allow.txt`.
 

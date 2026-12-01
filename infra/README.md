@@ -25,6 +25,8 @@ Phiên bản image ghim trong `.env.example`. Thứ tự khởi động do `depe
 
 ## Cổng (chỉ mở trên 127.0.0.1 — truy cập qua ssh tunnel)
 
+Cách mở tunnel từ laptop: [docs/huong-dan/truy-cap-giao-dien.md](../docs/huong-dan/truy-cap-giao-dien.md).
+
 | Cổng | Giao diện / dịch vụ | Đăng nhập (biến trong `.env`) |
 |---|---|---|
 | 8081 | Airflow — http://localhost:8081 | `AIRFLOW_ADMIN_USER` / `AIRFLOW_ADMIN_PASSWORD` |

@@ -56,15 +56,34 @@ x-om: &om
   logging: *logging
   environment: *om-env
   volumes:
-    - ../../secrets/om_public_key.der:/opt/openmetadata/secrets/om_public_key.der:ro
-    - ../../secrets/om_private_key.der:/opt/openmetadata/secrets/om_private_key.der:ro
+    - om-keys:/opt/openmetadata/secrets:ro
 
 services:
+  # Job: chép cặp khoá JWT vào volume, chỉ uid của OM (65532 nonroot) đọc được.
+  # File gốc trên host để 600 -> user Linux khác trên server không đọc được khoá ký token.
+  openmetadata-keys-init:
+    image: ${HTPASSWD_IMAGE}
+    profiles: [catalog]
+    restart: "no"
+    logging: *logging
+    user: root
+    volumes:
+      - ../../secrets/om_public_key.der:/src/om_public_key.der:ro
+      - ../../secrets/om_private_key.der:/src/om_private_key.der:ro
+      - om-keys:/keys
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        install -o 65532 -g 65532 -m 400 /src/om_private_key.der /keys/om_private_key.der &&
+        install -o 65532 -g 65532 -m 444 /src/om_public_key.der /keys/om_public_key.der &&
+        ls -ln /keys
+
   openmetadata-migrate:
     <<: *om
     restart: "no"
     command: ["./bootstrap/openmetadata-ops.sh", "migrate"]
     depends_on:
+      openmetadata-keys-init: {condition: service_completed_successfully}
       pg-init: {condition: service_completed_successfully}
       es-init: {condition: service_completed_successfully}
 
@@ -149,6 +168,7 @@ services:
       trino: {condition: service_healthy}
 
 volumes:
+  om-keys:
   om-ingestion-dag-configs:
   om-ingestion-dags:
   om-ingestion-tmp:

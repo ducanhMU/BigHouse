@@ -44,6 +44,6 @@ if [ ! -f secrets/om_private_key.der ]; then
   rm -f secrets/om_key.pem
   echo "Đã sinh cặp khoá RSA cho OpenMetadata (secrets/om_*.der)"
 fi
-chmod 600 secrets/*; chmod 644 secrets/trino_monitor_password secrets/om_public_key.der secrets/om_private_key.der
+chmod 600 secrets/*; chmod 644 secrets/trino_monitor_password   # khoá OM: job openmetadata-keys-init chép sang volume cho uid 65532
 echo "Đã thêm $added biến vào $ENV (biến cũ giữ nguyên)."
 echo "NHỚ: sao lưu .env và secrets/ ra ngoài server — mất khoá mã hoá là mất dữ liệu catalog."

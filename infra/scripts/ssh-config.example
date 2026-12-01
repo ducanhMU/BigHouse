@@ -1,4 +1,5 @@
-# Mẫu ~/.ssh/config trên laptop. Thay <...> rồi: ssh lakehouse  -> mở các UI ở http://localhost:<cổng>
+# Mẫu ~/.ssh/config trên LAPTOP (không phải server). Thay <...> rồi: ssh -N lakehouse -> mở UI ở http://localhost:<cổng>
+# Hướng dẫn đầy đủ: docs/huong-dan/truy-cap-giao-dien.md
 # Trùng cổng trên laptop thì đổi số BÊN TRÁI của dòng LocalForward.
 Host lakehouse
   HostName <tên máy Tailscale của server>

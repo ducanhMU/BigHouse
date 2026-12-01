@@ -9,4 +9,4 @@
 | [bai-hoc-cum-tham-chieu.md](bai-hoc-cum-tham-chieu.md) | Giữ gì, sửa gì so với cụm tham chiếu |
 | [mau-thiet-ke-luong-du-lieu.md](mau-thiet-ke-luong-du-lieu.md) | Mẫu thiết kế một luồng dữ liệu |
 | [ke-hoach-demo.md](ke-hoach-demo.md) | Demo D1–D3, mốc báo cáo |
-| [huong-dan/](huong-dan/) | Hướng dẫn theo việc: [bắt đầu](huong-dan/bat-dau.md), [triển khai server](huong-dan/trien-khai-server.md), [DAG](huong-dan/them-dag-airflow.md), [Spark](huong-dan/them-job-spark.md), [dbt](huong-dan/them-model-dbt.md), [NiFi](huong-dan/them-luong-nifi.md), [giám sát](huong-dan/them-giam-sat.md), [thành phần](huong-dan/them-thanh-phan.md), [vận hành](huong-dan/van-hanh.md) |
+| [huong-dan/](huong-dan/) | Hướng dẫn theo việc: [bắt đầu](huong-dan/bat-dau.md), [mở UI qua tunnel](huong-dan/truy-cap-giao-dien.md), [triển khai server](huong-dan/trien-khai-server.md), [DAG](huong-dan/them-dag-airflow.md), [Spark](huong-dan/them-job-spark.md), [dbt](huong-dan/them-model-dbt.md), [NiFi](huong-dan/them-luong-nifi.md), [giám sát](huong-dan/them-giam-sat.md), [thành phần](huong-dan/them-thanh-phan.md), [vận hành](huong-dan/van-hanh.md) |
