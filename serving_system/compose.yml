@@ -27,11 +27,6 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_DB: "2"
-      # Hybrid PixelRAG asset store (dùng Silo S3 nếu được cấp key, mặc định volume /data/pixelrag)
-      S3_ENDPOINT: ${S3_ENDPOINT:-http://object-storage:9000}
-      SERVING_S3_ACCESS_KEY: ${SERVING_S3_ACCESS_KEY:-}
-      SERVING_S3_SECRET_KEY: ${SERVING_S3_SECRET_KEY:-}
-      LOCAL_ASSET_DIR: /data/pixelrag
       # Lakekeeper + Trino (tài khoản chỉ đọc theo vai trò)
       LAKEKEEPER_CATALOG_URI: http://lakekeeper:8181/catalog
       LAKEKEEPER_WAREHOUSE: ${LAKEKEEPER_WAREHOUSE:-lakehouse}
@@ -58,8 +53,6 @@ services:
       SUPERSET_SERVING_USER_PASSWORD: ${SUPERSET_SERVING_USER_PASSWORD}
     ports:
       - "${BIND_IP:-127.0.0.1}:${SERVING_API_PORT:-8502}:8000"
-    volumes:
-      - serving-assets:/data/pixelrag
     depends_on:
       pg-init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -88,6 +81,3 @@ services:
       timeout: 5s
       retries: 5
     mem_limit: 256m
-
-volumes:
-  serving-assets:

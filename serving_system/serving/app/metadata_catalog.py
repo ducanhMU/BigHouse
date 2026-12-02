@@ -7,7 +7,6 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from .config import settings
-from .logging_setup import logger
 from .metrics import METADATA_LINEAGE_EVENTS_TOTAL
 
 
@@ -24,6 +23,7 @@ class MetadataCatalog:
                 cur.execute(
                     """
                     CREATE EXTENSION IF NOT EXISTS vector;
+                    CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
                     CREATE TABLE IF NOT EXISTS om_entities (
                         id UUID PRIMARY KEY,
@@ -102,31 +102,31 @@ class MetadataCatalog:
                 "properties": {"url": settings.openmetadata_server_url},
             },
             {
-                "fqn": "pgvector.serving.pixel_rag_patches",
+                "fqn": "pgvector.serving.knowledge_chunks",
                 "entity_type": "table",
-                "name": "pixel_rag_patches",
-                "display_name": "PostgreSQL pgvector Dual-Vector Index",
-                "description": "Hybrid vector table storing 768-dim semantic embeddings and 24-dim visual pixel descriptors.",
+                "name": "knowledge_chunks",
+                "display_name": "PostgreSQL pgvector + Lexical RRF Store",
+                "description": "Hybrid retrieval table (768-dim halfvec HNSW + tsvector + pg_trgm fused via RRF).",
                 "owner": "xuan_kien",
-                "tags": ["PostgreSQL.pgvector", "RAG.Index"],
-                "properties": {"semantic_dim": settings.embedding_dim, "visual_dim": 24},
+                "tags": ["PostgreSQL.pgvector", "HybridRAG.RRF"],
+                "properties": {"embedding_dim": settings.embedding_dim, "lexical": "tsvector+pg_trgm"},
             },
             {
-                "fqn": "pipeline.pixel_rag_ingest",
+                "fqn": "pipeline.knowledge_ingest",
                 "entity_type": "pipeline",
-                "name": "pixel_rag_ingest",
-                "display_name": "Pixel RAG Tiling & VLM Indexing Pipeline",
-                "description": "Renders PDFs, crops 2x2 pixel tiles, computes 24-dim color/edge vectors, runs Gemini Vision OCR/captioning, and indexes into pgvector.",
+                "name": "knowledge_ingest",
+                "display_name": "Document Chunking & Embedding Pipeline",
+                "description": "Extracts text from documents/PDFs, generates embeddings, and indexes into pgvector + FTS/trigram.",
                 "owner": "xuan_kien",
-                "tags": ["Pipeline.ETL", "Multimodal", "PixelRAG"],
-                "properties": {"vision_model": settings.gemini_chat_model, "embed_model": settings.gemini_embed_model},
+                "tags": ["Pipeline.ETL", "pgvector"],
+                "properties": {"embed_model": settings.gemini_embed_model},
             },
             {
                 "fqn": "pipeline.lakehouse_to_serving_sync",
                 "entity_type": "pipeline",
                 "name": "lakehouse_to_serving_sync",
                 "display_name": "Lakehouse Gold -> Serving Sync Pipeline",
-                "description": "Reads Gold-layer tables from Trino/Lakekeeper via Airflow webhook and indexes summaries into pgvector.",
+                "description": "Reads Gold-layer tables from Trino/Lakekeeper via Airflow webhook and indexes into pgvector.",
                 "owner": "xuan_kien",
                 "tags": ["Pipeline.ETL", "Lakehouse.Gold", "AirflowTriggered"],
                 "properties": {"warehouse": settings.lakekeeper_warehouse, "lakekeeper": settings.lakekeeper_catalog_uri},
@@ -136,7 +136,7 @@ class MetadataCatalog:
                 "entity_type": "mlmodel",
                 "name": settings.gemini_chat_model,
                 "display_name": f"Multi-Agent Gemini Gateway ({settings.gemini_chat_model})",
-                "description": "Role-based multi-agent (Catalog / Ops / Data) & Pixel RAG serving endpoint.",
+                "description": "Role-based multi-agent (Catalog / Ops / Data) & pgvector Hybrid RAG serving endpoint.",
                 "owner": "xuan_kien",
                 "tags": ["LLM.Serving", "MultiAgent", "GoogleGenAI"],
                 "properties": {"provider": "google-genai", "endpoint": "/api/chat/stream"},
@@ -147,9 +147,9 @@ class MetadataCatalog:
 
         core_edges = [
             ("lakehouse.trino.gold", "pipeline.lakehouse_to_serving_sync", "pipeline.lakehouse_to_serving_sync", "feeds"),
-            ("pipeline.lakehouse_to_serving_sync", "pgvector.serving.pixel_rag_patches", "pipeline.lakehouse_to_serving_sync", "indexesInto"),
-            ("pipeline.pixel_rag_ingest", "pgvector.serving.pixel_rag_patches", "pipeline.pixel_rag_ingest", "indexesInto"),
-            ("pgvector.serving.pixel_rag_patches", f"mlmodel.{settings.gemini_chat_model}", "pipeline.pixel_rag_ingest", "grounds"),
+            ("pipeline.lakehouse_to_serving_sync", "pgvector.serving.knowledge_chunks", "pipeline.lakehouse_to_serving_sync", "indexesInto"),
+            ("pipeline.knowledge_ingest", "pgvector.serving.knowledge_chunks", "pipeline.knowledge_ingest", "indexesInto"),
+            ("pgvector.serving.knowledge_chunks", f"mlmodel.{settings.gemini_chat_model}", "pipeline.knowledge_ingest", "grounds"),
             ("openmetadata.catalog", f"mlmodel.{settings.gemini_chat_model}", "openmetadata.catalog", "governs"),
         ]
         for src, dst, pipe, etype in core_edges:
@@ -225,25 +225,25 @@ class MetadataCatalog:
             conn.commit()
         METADATA_LINEAGE_EVENTS_TOTAL.labels(event_type="lineage_edge").inc()
 
-    def register_document_lineage(self, doc_id: str, filename: str, media_type: str, patches_count: int, asset_uri: str) -> str:
-        doc_fqn = f"serving.pixel_rag.{doc_id}"
+    def register_document_lineage(self, doc_id: str, filename: str, media_type: str, chunks_count: int) -> str:
+        doc_fqn = f"serving.knowledge.{doc_id}"
         self.upsert_entity(
             fqn=doc_fqn,
             entity_type="document",
             name=filename,
             display_name=filename,
-            description=f"Ingested {media_type} asset stored at {asset_uri} ({patches_count} indexed tiles/chunks).",
-            tags=["PixelRAG", f"Media.{media_type}", "Indexed"],
-            properties={"doc_id": doc_id, "media_type": media_type, "patches_count": patches_count, "asset_uri": asset_uri},
+            description=f"Ingested {media_type} document ({chunks_count} indexed chunks in pgvector).",
+            tags=["pgvector", f"Media.{media_type}", "Indexed"],
+            properties={"doc_id": doc_id, "media_type": media_type, "chunks_count": chunks_count},
         )
-        self.add_lineage(doc_fqn, "pipeline.pixel_rag_ingest", "pipeline.pixel_rag_ingest", "ingestedBy", {"patches": patches_count})
-        self.add_lineage(doc_fqn, "pgvector.serving.pixel_rag_patches", "pipeline.pixel_rag_ingest", "indexedInto", {"patches": patches_count})
+        self.add_lineage(doc_fqn, "pipeline.knowledge_ingest", "pipeline.knowledge_ingest", "ingestedBy", {"chunks": chunks_count})
+        self.add_lineage(doc_fqn, "pgvector.serving.knowledge_chunks", "pipeline.knowledge_ingest", "indexedInto", {"chunks": chunks_count})
         return doc_fqn
 
     def delete_document_entity(self, doc_id: str) -> None:
         if not self.pool:
             return
-        doc_fqn = f"serving.pixel_rag.{doc_id}"
+        doc_fqn = f"serving.knowledge.{doc_id}"
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("DELETE FROM om_lineage WHERE from_fqn = %s OR to_fqn = %s", (doc_fqn, doc_fqn))
@@ -526,4 +526,3 @@ class MetadataCatalog:
 
 
 metadata_catalog = MetadataCatalog()
-

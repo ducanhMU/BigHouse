@@ -1,8 +1,8 @@
 {
   "id": null,
   "uid": "lh-serving-overview",
-  "title": "Serving & Multi-Agent PixelRAG",
-  "tags": ["lakehouse", "serving", "llm", "pixelrag"],
+  "title": "Serving & Multi-Agent Gateway",
+  "tags": ["lakehouse", "serving", "llm", "pgvector"],
   "timezone": "browser",
   "schemaVersion": 39,
   "version": 1,
@@ -15,7 +15,7 @@
       "title": "Total Serving Requests",
       "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "sum(pixelrag_llm_requests_total) or vector(0)", "refId": "A" }]
+      "targets": [{ "expr": "sum(serving_llm_requests_total) or vector(0)", "refId": "A" }]
     },
     {
       "id": 2,
@@ -39,7 +39,7 @@
       "title": "Indexed Corpus Docs",
       "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "pixelrag_corpus_documents or vector(0)", "refId": "A" }]
+      "targets": [{ "expr": "serving_corpus_documents or vector(0)", "refId": "A" }]
     },
     {
       "id": 5,
@@ -48,7 +48,7 @@
       "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "percent" } },
-      "targets": [{ "expr": "100 * (sum(pixelrag_cache_events_total{result=\"hit\"}) or vector(0)) / clamp_min(sum(pixelrag_cache_events_total), 1)", "refId": "A" }]
+      "targets": [{ "expr": "100 * (sum(serving_cache_events_total{result=\"hit\"}) or vector(0)) / clamp_min(sum(serving_cache_events_total), 1)", "refId": "A" }]
     },
     {
       "id": 6,
@@ -56,7 +56,7 @@
       "title": "Active SSE Streams",
       "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "pixelrag_active_chat_streams or vector(0)", "refId": "A" }]
+      "targets": [{ "expr": "serving_active_chat_streams or vector(0)", "refId": "A" }]
     },
     {
       "id": 7,
@@ -66,9 +66,9 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "s" } },
       "targets": [
-        { "expr": "histogram_quantile(0.95, sum(rate(pixelrag_llm_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "E2E P95", "refId": "A" },
-        { "expr": "histogram_quantile(0.50, sum(rate(pixelrag_llm_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "E2E P50", "refId": "B" },
-        { "expr": "histogram_quantile(0.95, sum(rate(pixelrag_llm_ttft_seconds_bucket[5m])) by (le))", "legendFormat": "TTFT P95", "refId": "C" }
+        { "expr": "histogram_quantile(0.95, sum(rate(serving_llm_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "E2E P95", "refId": "A" },
+        { "expr": "histogram_quantile(0.50, sum(rate(serving_llm_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "E2E P50", "refId": "B" },
+        { "expr": "histogram_quantile(0.95, sum(rate(serving_llm_ttft_seconds_bucket[5m])) by (le))", "legendFormat": "TTFT P95", "refId": "C" }
       ]
     },
     {
@@ -79,7 +79,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "sum(rate(serving_agent_calls_total[5m])) by (agent, tool, status)", "legendFormat": "{{agent}}:{{tool}} ({{status}})", "refId": "A" },
-        { "expr": "sum(rate(pixelrag_llm_requests_total[5m])) by (rag_mode, status)", "legendFormat": "llm:{{rag_mode}} ({{status}})", "refId": "B" }
+        { "expr": "sum(rate(serving_llm_requests_total[5m])) by (rag_mode, status)", "legendFormat": "llm:{{rag_mode}} ({{status}})", "refId": "B" }
       ]
     },
     {
@@ -89,19 +89,19 @@
       "gridPos": { "h": 7, "w": 12, "x": 0, "y": 12 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "expr": "sum(rate(pixelrag_llm_tokens_total[5m])) by (direction)", "legendFormat": "{{direction}} tokens/s", "refId": "A" }
+        { "expr": "sum(rate(serving_llm_tokens_total[5m])) by (direction)", "legendFormat": "{{direction}} tokens/s", "refId": "A" }
       ]
     },
     {
       "id": 10,
       "type": "timeseries",
-      "title": "pgvector Retrieval & Ingestion Latency",
+      "title": "pgvector Hybrid Retrieval & Ingestion Latency",
       "gridPos": { "h": 7, "w": 12, "x": 12, "y": 12 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "fieldConfig": { "defaults": { "unit": "s" } },
       "targets": [
-        { "expr": "histogram_quantile(0.95, sum(rate(pixelrag_retrieval_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Retrieval P95", "refId": "A" },
-        { "expr": "histogram_quantile(0.95, sum(rate(pixelrag_ingestion_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Ingestion P95", "refId": "B" }
+        { "expr": "histogram_quantile(0.95, sum(rate(serving_retrieval_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Retrieval P95", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum(rate(serving_ingestion_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Ingestion P95", "refId": "B" }
       ]
     },
     {
@@ -120,4 +120,3 @@
     }
   ]
 }
-

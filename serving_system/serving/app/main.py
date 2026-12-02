@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .agents import agent_orchestrator
 from .config import settings
 from .gemini_client import gemini_service
+from .knowledge_store import knowledge_store
 from .lakehouse_connector import lakehouse_connector
 from .logging_setup import logger
 from .metadata_catalog import metadata_catalog
@@ -30,8 +31,6 @@ from .metrics import (
     SEMANTIC_CACHE_EVENTS,
     collect_telemetry_snapshot,
 )
-from .pixel_rag import pixel_rag
-from .storage import object_storage
 
 redis_client: Optional[redis.Redis] = None
 
@@ -46,9 +45,8 @@ async def lifespan(_app: FastAPI):
         db=settings.redis_db,
         decode_responses=True,
     )
-    object_storage.ensure_buckets()
     metadata_catalog.init()
-    pixel_rag.ensure_schema()
+    knowledge_store.ensure_schema()
     logger.info("serving_startup_ready")
     yield
     metadata_catalog.close()
@@ -58,7 +56,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="BigHouse Multi-Agent & PixelRAG Serving Gateway",
+    title="BigHouse Multi-Agent & Hybrid RAG Serving Gateway",
     version=settings.service_version,
     lifespan=lifespan,
 )
@@ -115,7 +113,7 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = Field(default_factory=list)
     model: str = Field(default=settings.gemini_chat_model)
     user_role: str = Field(default="user")  # user | catalog | ops
-    agent_mode: str = Field(default="auto")  # auto | data | catalog | ops | pixel_rag
+    agent_mode: str = Field(default="auto")  # auto | data | catalog | ops | rag
     rag_enabled: bool = True
     top_k: int = Field(default=4, ge=1, le=10)
     temperature: float = Field(default=0.3, ge=0.0, le=1.5)
@@ -161,7 +159,6 @@ def ready():
     deps = {
         "postgres": metadata_catalog.health_check(),
         "redis": _check_redis(),
-        "storage": object_storage.health_check(),
         "trino": lakehouse_connector.check_trino_health(),
         "openmetadata": metadata_catalog.check_openmetadata_health(),
         "prometheus": agent_orchestrator.check_prometheus(),
@@ -202,13 +199,13 @@ def list_roles():
     return {"roles": agent_orchestrator.list_roles()}
 
 
-# --- Pixel RAG Endpoints ---
+# --- pgvector Hybrid Knowledge Store Endpoints ---
 @app.post("/api/rag/ingest")
 async def ingest_asset(file: UploadFile = File(...)):
     raw_bytes = await file.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty file uploaded")
-    return pixel_rag.ingest_file(
+    return knowledge_store.ingest_file(
         filename=file.filename or "untitled",
         content=raw_bytes,
         content_type=file.content_type or "application/octet-stream",
@@ -217,31 +214,20 @@ async def ingest_asset(file: UploadFile = File(...)):
 
 @app.get("/api/rag/documents")
 def get_documents():
-    docs = pixel_rag.list_documents()
+    docs = knowledge_store.list_documents()
     return {"documents": docs, "total": len(docs)}
 
 
 @app.delete("/api/rag/documents/{doc_id}")
 def remove_document(doc_id: str):
-    pixel_rag.delete_document(doc_id)
+    knowledge_store.delete_document(doc_id)
     return {"deleted": doc_id}
 
 
 @app.post("/api/rag/search")
-def search_pixel_rag(req: SearchRequest):
-    results = pixel_rag.search(query=req.query, top_k=req.top_k)
+def search_knowledge(req: SearchRequest):
+    results = knowledge_store.search(query=req.query, top_k=req.top_k)
     return {"query": req.query, "results": results}
-
-
-@app.get("/api/rag/assets/{bucket}/{object_path:path}")
-def proxy_asset(bucket: str, object_path: str):
-    if bucket not in {settings.serving_s3_raw_bucket, settings.serving_s3_patch_bucket}:
-        raise HTTPException(status_code=403, detail="Bucket access denied")
-    data = object_storage.get_bytes(bucket, object_path)
-    if data is None:
-        raise HTTPException(status_code=404, detail="Asset not found")
-    media_type = "image/png" if object_path.endswith(".png") else "application/octet-stream"
-    return Response(content=data, media_type=media_type, headers={"Cache-Control": "public, max-age=3600"})
 
 
 # --- Chat & OpenAI-Compatible Serving ---
@@ -252,18 +238,13 @@ async def chat_stream(req: ChatRequest, request: Request):
     allowed_ok, resolved_agent, block_msg = agent_orchestrator.resolve_agent(
         req.user_role, req.agent_mode, req.message
     )
-    rag_mode = f"{resolved_agent}+pixel_rag" if req.rag_enabled else resolved_agent
+    rag_mode = f"{resolved_agent}+pgvector_rrf" if req.rag_enabled else resolved_agent
 
-    query_img_bytes: Optional[bytes] = None
-    query_img_mime = "image/png"
     user_images: list[tuple[bytes, str, str]] = []
     for att in req.attachments:
         try:
             raw = base64.b64decode(att.data_base64.split(",")[-1])
             user_images.append((raw, att.mime_type, f"User Attachment: {att.name}"))
-            if query_img_bytes is None:
-                query_img_bytes = raw
-                query_img_mime = att.mime_type
         except Exception:
             continue
 
@@ -396,25 +377,9 @@ async def chat_stream(req: ChatRequest, request: Request):
                     message=req.message,
                 )
 
-            # 2. Pixel RAG Retrieval (pgvector dual-vector search)
-            rag_images: list[tuple[bytes, str, str]] = []
+            # 2. pgvector Hybrid Retrieval (EM + FTS + pg_trgm -> RRF)
             if req.rag_enabled:
-                citations = pixel_rag.search(
-                    query=req.message,
-                    top_k=req.top_k,
-                    query_image_bytes=query_img_bytes,
-                    query_image_mime=query_img_mime,
-                )
-                seen_keys = set()
-                for c in citations:
-                    img_key = c.get("patch_image_key") or c.get("full_image_key")
-                    if img_key and img_key not in seen_keys and len(rag_images) < 4:
-                        img_bytes = object_storage.get_bytes(settings.serving_s3_patch_bucket, img_key)
-                        if img_bytes:
-                            rag_images.append(
-                                (img_bytes, "image/png", f"{c['filename']} p{c['page_num']} ({c['patch_label']}, score={c['score']})")
-                            )
-                            seen_keys.add(img_key)
+                citations = knowledge_store.search(query=req.message, top_k=req.top_k)
 
             yield _sse(
                 "meta",
@@ -437,7 +402,6 @@ async def chat_stream(req: ChatRequest, request: Request):
                 citations=citations,
                 rag_enabled=req.rag_enabled,
             )
-            all_images = user_images + rag_images
 
             first_token_seen = False
             for evt in gemini_service.stream_chat(
@@ -445,7 +409,7 @@ async def chat_stream(req: ChatRequest, request: Request):
                 system_instruction=system_instruction,
                 user_prompt=grounded_prompt,
                 history=[h.model_dump() for h in req.history],
-                image_parts=all_images,
+                image_parts=user_images,
                 temperature=req.temperature,
             ):
                 if evt["type"] == "text":
@@ -533,7 +497,7 @@ async def chat_stream(req: ChatRequest, request: Request):
 
 @app.post("/v1/chat/completions")
 def openai_compatible_chat(req: OpenAIChatRequest, request: Request):
-    """OpenAI-compatible serving endpoint with multi-agent routing & PixelRAG."""
+    """OpenAI-compatible serving endpoint with multi-agent routing & pgvector Hybrid RAG."""
     trace_id = getattr(request.state, "trace_id", uuid.uuid4().hex[:16])
     user_msgs = [m for m in req.messages if m.role == "user"]
     if not user_msgs:
@@ -553,14 +517,7 @@ def openai_compatible_chat(req: OpenAIChatRequest, request: Request):
         if resolved_agent in {"catalog", "ops", "data"}
         else []
     )
-    citations = pixel_rag.search(query=last_query, top_k=req.top_k) if req.rag_enabled else []
-    rag_images: list[tuple[bytes, str, str]] = []
-    for c in citations[:3]:
-        key = c.get("patch_image_key") or c.get("full_image_key")
-        if key:
-            data = object_storage.get_bytes(settings.serving_s3_patch_bucket, key)
-            if data:
-                rag_images.append((data, "image/png", f"{c['filename']} ({c['patch_label']})"))
+    citations = knowledge_store.search(query=last_query, top_k=req.top_k) if req.rag_enabled else []
 
     sys_inst, prompt = _build_grounded_prompt(
         last_query, req.user_role, resolved_agent, tool_traces, citations, req.rag_enabled
@@ -568,7 +525,7 @@ def openai_compatible_chat(req: OpenAIChatRequest, request: Request):
     chunks: list[str] = []
     prompt_tokens = 0
     completion_tokens = 0
-    for evt in gemini_service.stream_chat(req.model, sys_inst, prompt, history, rag_images, req.temperature):
+    for evt in gemini_service.stream_chat(req.model, sys_inst, prompt, history, [], req.temperature):
         if evt["type"] == "text":
             chunks.append(evt["text"])
         elif evt["type"] == "usage":
@@ -596,7 +553,7 @@ def openai_compatible_chat(req: OpenAIChatRequest, request: Request):
         },
         "agent_used": resolved_agent,
         "tool_traces": tool_traces,
-        "pixel_rag_citations": citations,
+        "citations": citations,
     }
 
 
@@ -643,7 +600,7 @@ def sync_lakehouse_gold(req: LakehouseSyncRequest = LakehouseSyncRequest()):
 # --- Telemetry Summary for UI ---
 @app.get("/api/telemetry/summary")
 def get_telemetry_summary():
-    pixel_rag.refresh_corpus_gauges()
+    knowledge_store.refresh_corpus_gauges()
     snapshot = collect_telemetry_snapshot()
     snapshot["services"] = {
         "serving": True,
@@ -692,18 +649,16 @@ def _build_grounded_prompt(
         context_lines = []
         for idx, c in enumerate(citations, start=1):
             context_lines.append(
-                f"[Source {idx}] File: {c['filename']} (Page {c['page_num']}, Patch: {c['patch_label']}, Score: {c['score']})\n"
-                f"Caption: {c.get('caption', '')}\n"
-                f"Region detail: {c.get('region_note', '')}\n"
-                f"OCR/Text: {(c.get('ocr_text') or '')[:900]}"
+                f"[Source {idx}] {c['filename']} ({c['chunk_label']}, RRF={c['score']}, sem={c['semantic_score']}, lex={c['lexical_score']})\n"
+                f"Content: {(c.get('content') or '')[:1000]}"
             )
-        sections.append("### Retrieved Pixel RAG Context\n" + "\n\n".join(context_lines))
+        sections.append("### Retrieved pgvector Hybrid Context (EM + Lexical RRF)\n" + "\n\n".join(context_lines))
 
     system_inst = (
         f"You are the BigHouse Lakehouse Multi-Agent Assistant (active agent: `{agent_name}`, user role: `{user_role}`). "
-        "Ground your response strictly on the live tool results and/or retrieved Pixel RAG patches provided below. "
+        "Ground your response strictly on the live tool results and/or retrieved knowledge chunks provided below. "
         "Do not fabricate metrics, table names, or log lines that are not present in the tool outputs. "
-        "Cite visual/RAG sources as [Source 1], [Source 2] and tool evidence clearly using clean markdown in the user's language."
+        "Cite sources as [Source 1], [Source 2] and tool evidence clearly using clean markdown in the user's language."
     )
 
     if not sections:
@@ -711,4 +666,3 @@ def _build_grounded_prompt(
 
     prompt = "\n\n".join(sections) + f"\n\n### User Question\n{user_message}"
     return system_inst, prompt
-

@@ -9,6 +9,7 @@ import trino
 
 from .config import settings
 from .gemini_client import gemini_service
+from .knowledge_store import knowledge_store
 from .logging_setup import logger
 from .metadata_catalog import metadata_catalog
 from .metrics import (
@@ -16,7 +17,6 @@ from .metrics import (
     LAKEHOUSE_SYNC_DURATION,
     LAKEHOUSE_SYNC_RUNS_TOTAL,
 )
-from .pixel_rag import pixel_rag
 
 SAFE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*){0,2}$")
 
@@ -163,7 +163,7 @@ class LakehouseGoldConnector:
             duration = time.perf_counter() - start
             LAKEHOUSE_SYNC_RUNS_TOTAL.labels(trigger_source=trigger_source, status="ok").inc()
             LAKEHOUSE_SYNC_DURATION.observe(duration)
-            pixel_rag.refresh_corpus_gauges()
+            knowledge_store.refresh_corpus_gauges()
 
             logger.info(
                 "lakehouse_gold_sync_complete",
@@ -187,57 +187,48 @@ class LakehouseGoldConnector:
     def _upsert_gold_records(self, source_name: str, records: list[dict[str, Any]]) -> int:
         doc_id = "gold_" + uuid.uuid5(uuid.NAMESPACE_DNS, source_name).hex[:10]
         doc_fqn = f"lakehouse.{source_name}"
-        zero_visual = [0.0] * 24
-        zero_visual[0] = 1.0
 
         batch_size = 10
-        patch_records: list[dict[str, Any]] = []
+        chunk_records: list[dict[str, Any]] = []
         for idx in range(0, len(records), batch_size):
             batch = records[idx : idx + batch_size]
             text_block = f"Lakehouse Gold Table: {source_name}\n" + "\n".join(
                 json.dumps(r, ensure_ascii=False, default=str) for r in batch
             )
             vec = gemini_service.embed_text(text_block)
-            pid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{doc_id}:gold:{idx}"))
-            patch_records.append(
+            cid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{doc_id}:gold:{idx}"))
+            chunk_records.append(
                 {
-                    "id": pid,
+                    "id": cid,
                     "doc_id": doc_id,
                     "doc_fqn": doc_fqn,
                     "filename": source_name,
                     "media_type": "lakehouse_gold",
-                    "page_num": (idx // batch_size) + 1,
-                    "patch_label": f"gold_rows_{idx + 1}_{idx + len(batch)}",
-                    "bbox": [0.0, 0.0, 1.0, 1.0],
-                    "raw_key": "",
-                    "full_image_key": "",
-                    "patch_image_key": "",
-                    "caption": f"Gold layer batch ({len(batch)} rows) synced from {source_name}",
-                    "region_note": text_block,
-                    "ocr_text": text_block,
-                    "visual_elements": list(batch[0].keys()) if batch else [],
-                    "dominant_colors": [],
-                    "semantic_vec": vec,
-                    "visual_vec": zero_visual,
+                    "chunk_index": (idx // batch_size) + 1,
+                    "chunk_label": f"gold_rows_{idx + 1}_{idx + len(batch)}",
+                    "title": source_name,
+                    "content": text_block,
+                    "metadata": {"rows": len(batch), "columns": list(batch[0].keys()) if batch else []},
+                    "embedding": vec,
                     "indexed_at": time.time(),
                 }
             )
 
-        pixel_rag.upsert_patches(patch_records)
+        knowledge_store.upsert_chunks(chunk_records)
 
         metadata_catalog.upsert_entity(
             fqn=doc_fqn,
             entity_type="table",
             name=source_name,
             display_name=f"Gold: {source_name}",
-            description=f"Trino/Iceberg Gold dataset ({len(records)} rows, {len(patch_records)} pgvector chunks).",
+            description=f"Trino/Iceberg Gold dataset ({len(records)} rows, {len(chunk_records)} pgvector chunks).",
             owner="data-flow",
             tags=["Lakehouse.Gold", "Iceberg.Trino", "ServingSynced"],
-            properties={"source_name": source_name, "rows": len(records), "chunks": len(patch_records)},
+            properties={"source_name": source_name, "rows": len(records), "chunks": len(chunk_records)},
         )
         metadata_catalog.add_lineage(
             doc_fqn,
-            "pgvector.serving.pixel_rag_patches",
+            "pgvector.serving.knowledge_chunks",
             "pipeline.lakehouse_to_serving_sync",
             "syncedInto",
             {"rows": len(records)},
@@ -247,4 +238,3 @@ class LakehouseGoldConnector:
 
 
 lakehouse_connector = LakehouseGoldConnector()
-

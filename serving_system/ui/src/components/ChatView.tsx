@@ -7,7 +7,7 @@ import {
   Check,
   Copy,
   Database,
-  ImagePlus,
+  FilePlus,
   Layers,
   Loader2,
   Paperclip,
@@ -44,7 +44,7 @@ const AGENTS: { id: AgentMode; label: string }[] = [
   { id: "data", label: "Data Agent (Superset/Gold)" },
   { id: "catalog", label: "Catalog Agent (OpenMetadata)" },
   { id: "ops", label: "Ops Agent (Prom/ES/Airflow)" },
-  { id: "pixel_rag", label: "PixelRAG Only" },
+  { id: "rag", label: "pgvector RAG Only" },
 ];
 
 export function ChatView({ conversation, onUpdateConversation, onAfterChat }: ChatViewProps) {
@@ -59,7 +59,7 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [lightboxCitation, setLightboxCitation] = useState<Citation | null>(null);
+  const [selectedCitation, setSelectedCitation] = useState<Citation | null>(null);
   const [ingestingFile, setIngestingFile] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -321,7 +321,7 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              PixelRAG: {ragEnabled ? "ON" : "OFF"}
+              pgvector RAG: {ragEnabled ? "ON" : "OFF"}
             </button>
 
             {ragEnabled && (
@@ -355,12 +355,12 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
 
           <div className="flex items-center gap-2">
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-white">
-              {ingestingFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
-              <span>Index Asset</span>
+              {ingestingFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FilePlus className="h-3.5 w-3.5" />}
+              <span>Index Doc</span>
               <input
                 type="file"
                 multiple
-                accept="image/*,.pdf,.txt,.md"
+                accept=".pdf,.txt,.md,.csv,.json"
                 className="hidden"
                 onChange={(e) => handleQuickIngest(e.target.files)}
               />
@@ -388,10 +388,10 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
                   <Sparkles className="h-6 w-6 text-indigo-400" />
                 </div>
                 <h2 className="text-lg font-semibold text-zinc-100">
-                  BigHouse Multi-Agent & PixelRAG Studio
+                  BigHouse Multi-Agent & pgvector Serving Studio
                 </h2>
                 <p className="mt-1.5 max-w-lg text-sm text-zinc-400">
-                  Phân quyền theo vai trò (Data / Catalog / Ops), kết nối Trino, Superset, OpenMetadata, Prometheus, Elasticsearch, Airflow & pgvector PixelRAG.
+                  Phân quyền theo vai trò (Data / Catalog / Ops), kết nối Trino, Superset, OpenMetadata, Prometheus, Elasticsearch, Airflow & pgvector Hybrid RRF.
                 </p>
                 <div className="mt-6 grid w-full max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {[
@@ -482,40 +482,20 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
                           {msg.citations.map((cit, i) => (
                             <button
                               key={cit.id}
-                              onClick={() => setLightboxCitation(cit)}
-                              className="group flex w-44 shrink-0 flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/70 text-left transition hover:border-indigo-500/50"
+                              onClick={() => setSelectedCitation(cit)}
+                              className="flex w-48 shrink-0 flex-col rounded-lg border border-zinc-800 bg-zinc-900/70 p-2.5 text-left transition hover:border-indigo-500/50"
                             >
-                              {cit.full_image_url && (
-                                <div className="relative h-20 w-full bg-zinc-950">
-                                  <img
-                                    src={cit.full_image_url}
-                                    alt={cit.filename}
-                                    className="h-full w-full object-contain"
-                                  />
-                                  <div
-                                    className="pointer-events-none absolute border-2 border-indigo-400 bg-indigo-500/20"
-                                    style={{
-                                      left: `${cit.bbox[0] * 100}%`,
-                                      top: `${cit.bbox[1] * 100}%`,
-                                      width: `${(cit.bbox[2] - cit.bbox[0]) * 100}%`,
-                                      height: `${(cit.bbox[3] - cit.bbox[1]) * 100}%`,
-                                    }}
-                                  />
-                                  <span className="absolute top-1 left-1 rounded bg-zinc-950/85 px-1.5 py-0.5 font-mono text-[9px] text-zinc-200">
-                                    #{i + 1}
-                                  </span>
-                                  <span className="absolute top-1 right-1 rounded bg-indigo-600/90 px-1.5 py-0.5 font-mono text-[9px] text-white">
-                                    {cit.score.toFixed(2)}
-                                  </span>
-                                </div>
-                              )}
-                              <div className="p-2">
-                                <div className="truncate text-[11px] font-medium text-zinc-200">
-                                  {cit.filename}
-                                </div>
-                                <div className="font-mono text-[10px] text-zinc-500">
-                                  p{cit.page_num} · {cit.patch_label}
-                                </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-[10px] text-zinc-400">#{i + 1}</span>
+                                <span className="rounded bg-indigo-600/80 px-1.5 py-0.5 font-mono text-[9px] text-white">
+                                  {cit.score.toFixed(4)}
+                                </span>
+                              </div>
+                              <div className="mt-1 truncate text-[11px] font-medium text-zinc-200">
+                                {cit.filename}
+                              </div>
+                              <div className="font-mono text-[10px] text-zinc-500">
+                                {cit.chunk_label}
                               </div>
                             </button>
                           ))}
@@ -582,7 +562,7 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
             <div className="flex items-end gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-2 focus-within:border-indigo-500/60">
               <label
                 className="cursor-pointer rounded-xl p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-100"
-                title="Attach query image for visual PixelRAG search"
+                title="Attach image to send to Gemini"
               >
                 <Paperclip className="h-4 w-4" />
                 <input
@@ -604,7 +584,7 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
                     handleSend();
                   }
                 }}
-                placeholder="Hỏi về dữ liệu Gold, OpenMetadata catalog, Airflow/Prometheus/ES logs, hoặc tài liệu PixelRAG..."
+                placeholder="Hỏi về dữ liệu Gold, OpenMetadata catalog, Airflow/Prometheus/ES logs, hoặc tài liệu..."
                 className="max-h-40 flex-1 resize-none bg-transparent py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
               />
 
@@ -686,7 +666,7 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
               <div>
                 <div className="mb-2 flex items-center gap-1.5 font-medium text-zinc-300">
                   <Layers className="h-3.5 w-3.5 text-indigo-400" />
-                  <span>pgvector Grounding</span>
+                  <span>pgvector RRF Grounding</span>
                 </div>
                 {latestAssistant.citations && latestAssistant.citations.length > 0 ? (
                   <div className="space-y-2">
@@ -694,86 +674,56 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
                       <div key={c.id} className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-2.5">
                         <div className="flex items-center justify-between">
                           <span className="truncate font-medium text-zinc-200">{c.filename}</span>
-                          <span className="font-mono text-[10px] text-indigo-300">{c.score.toFixed(3)}</span>
+                          <span className="font-mono text-[10px] text-indigo-300">{c.score.toFixed(4)}</span>
                         </div>
                         <div className="mt-0.5 truncate font-mono text-[10px] text-zinc-500">{c.doc_fqn}</div>
                         <div className="mt-1 flex gap-2 font-mono text-[10px] text-zinc-400">
                           <span>sem:{c.semantic_score.toFixed(2)}</span>
-                          <span>vis:{c.visual_score.toFixed(2)}</span>
-                          <span>{c.patch_label}</span>
+                          <span>lex:{c.lexical_score.toFixed(2)}</span>
+                          <span>{c.chunk_label}</span>
                         </div>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="text-zinc-500">No RAG patches attached to this turn.</p>
+                  <p className="text-zinc-500">No RAG chunks attached to this turn.</p>
                 )}
               </div>
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center text-center text-xs text-zinc-500">
               <Database className="mb-2 h-6 w-6 text-zinc-700" />
-              <p>Send a message to inspect live agent tool calls, TTFT, tokens & pgvector sources.</p>
+              <p>Send a message to inspect live agent tool calls, TTFT, tokens & pgvector RRF sources.</p>
             </div>
           )}
         </aside>
       )}
 
-      {lightboxCitation && (
+      {selectedCitation && (
         <div
-          onClick={() => setLightboxCitation(null)}
+          onClick={() => setSelectedCitation(null)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl"
+            className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-100">
-                  {lightboxCitation.filename} (Page {lightboxCitation.page_num} · {lightboxCitation.patch_label})
+                  {selectedCitation.filename} ({selectedCitation.chunk_label})
                 </h3>
-                <p className="font-mono text-[11px] text-zinc-500">{lightboxCitation.doc_fqn}</p>
+                <p className="font-mono text-[11px] text-zinc-500">{selectedCitation.doc_fqn}</p>
               </div>
               <button
-                onClick={() => setLightboxCitation(null)}
+                onClick={() => setSelectedCitation(null)}
                 className="rounded-lg border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-900"
               >
                 Close
               </button>
             </div>
-
-            {lightboxCitation.full_image_url && (
-              <div className="relative mt-4 flex max-h-[55vh] justify-center overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900">
-                <div className="relative inline-block">
-                  <img
-                    src={lightboxCitation.full_image_url}
-                    alt={lightboxCitation.filename}
-                    className="max-h-[55vh] object-contain"
-                  />
-                  <div
-                    className="pointer-events-none absolute border-2 border-indigo-400 bg-indigo-500/20"
-                    style={{
-                      left: `${lightboxCitation.bbox[0] * 100}%`,
-                      top: `${lightboxCitation.bbox[1] * 100}%`,
-                      width: `${(lightboxCitation.bbox[2] - lightboxCitation.bbox[0]) * 100}%`,
-                      height: `${(lightboxCitation.bbox[3] - lightboxCitation.bbox[1]) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="mt-4 space-y-2 text-xs text-zinc-300">
-              <div>
-                <span className="font-semibold text-zinc-400">Caption: </span>
-                {lightboxCitation.caption}
-              </div>
-              {lightboxCitation.ocr_text && (
-                <div className="max-h-32 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900 p-2.5 font-mono text-[11px] text-zinc-400">
-                  {lightboxCitation.ocr_text}
-                </div>
-              )}
+            <div className="mt-4 max-h-80 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900 p-3 font-mono text-xs whitespace-pre-wrap text-zinc-300">
+              {selectedCitation.content}
             </div>
           </div>
         </div>
@@ -781,4 +731,3 @@ export function ChatView({ conversation, onUpdateConversation, onAfterChat }: Ch
     </div>
   );
 }
-

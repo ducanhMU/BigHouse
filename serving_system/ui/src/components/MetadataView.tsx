@@ -87,7 +87,6 @@ export function MetadataView() {
           </button>
         </div>
 
-        {/* Serving Topology */}
         <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-200">
@@ -95,7 +94,7 @@ export function MetadataView() {
               <span>BigHouse Serving Lineage Topology ({edges.length} edges)</span>
             </div>
             <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 font-mono text-[11px] text-zinc-400 ring-1 ring-zinc-800">
-              {docNodes.length} indexed assets
+              {docNodes.length} indexed docs
             </span>
           </div>
 
@@ -103,7 +102,7 @@ export function MetadataView() {
             {[
               { title: "Lakehouse Gold", fqn: "lakehouse.trino.gold", sub: "Trino + Lakekeeper", badge: "table" },
               { title: "OpenMetadata", fqn: "openmetadata.catalog", sub: "Data Consumer bot", badge: "catalog" },
-              { title: "pgvector Store", fqn: "pgvector.serving.pixel_rag_patches", sub: "768d + 24d (postgres/serving)", badge: "table" },
+              { title: "pgvector + RRF", fqn: "pgvector.serving.knowledge_chunks", sub: "halfvec + tsvector + pg_trgm", badge: "table" },
               { title: "Multi-Agent GW", fqn: "mlmodel.gemini-3.5-flash-lite", sub: "Catalog / Ops / Data / RAG", badge: "mlmodel" },
             ].map((stage, idx, arr) => (
               <div key={stage.fqn} className="flex items-center gap-2">
@@ -125,7 +124,6 @@ export function MetadataView() {
           </div>
         </div>
 
-        {/* Live OpenMetadata Table Search */}
         <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-200">
@@ -171,7 +169,6 @@ export function MetadataView() {
           )}
         </div>
 
-        {/* Serving Entity Registry */}
         <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-medium text-zinc-200">
@@ -245,7 +242,6 @@ export function MetadataView() {
           </div>
         </div>
 
-        {/* Inference Audit Trail */}
         <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-5">
           <div className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-200">
             <ShieldCheck className="h-4 w-4 text-amber-400" />
@@ -302,4 +298,3 @@ export function MetadataView() {
     </div>
   );
 }
-

@@ -1,6 +1,6 @@
 export type TabId = "chat" | "knowledge" | "metadata" | "observability";
 export type UserRole = "user" | "catalog" | "ops";
-export type AgentMode = "auto" | "data" | "catalog" | "ops" | "pixel_rag";
+export type AgentMode = "auto" | "data" | "catalog" | "ops" | "rag";
 
 export interface Citation {
   id: string;
@@ -8,18 +8,13 @@ export interface Citation {
   doc_fqn?: string;
   filename: string;
   media_type: string;
-  page_num: number;
-  patch_label: string;
-  bbox: [number, number, number, number];
+  chunk_index: number;
+  chunk_label: string;
+  title: string;
+  content: string;
   score: number;
   semantic_score: number;
-  visual_score: number;
-  caption: string;
-  region_note?: string;
-  ocr_text?: string;
-  dominant_colors?: string[];
-  full_image_url?: string | null;
-  patch_url?: string | null;
+  lexical_score: number;
 }
 
 export interface ToolTrace {
@@ -66,12 +61,11 @@ export interface Conversation {
   updatedAt: string;
 }
 
-export interface RagPatchItem {
+export interface RagChunkItem {
   id: string;
-  page_num: number;
-  patch_label: string;
-  bbox: [number, number, number, number];
-  patch_url?: string | null;
+  chunk_index: number;
+  chunk_label: string;
+  preview: string;
 }
 
 export interface RagDocument {
@@ -79,14 +73,10 @@ export interface RagDocument {
   doc_fqn?: string;
   filename: string;
   media_type: string;
-  pages_count: number;
-  patches_count: number;
-  caption: string;
-  ocr_preview: string;
-  dominant_colors: string[];
-  preview_url?: string | null;
+  chunks_count: number;
+  preview: string;
   indexed_at: number;
-  patches: RagPatchItem[];
+  chunks: RagChunkItem[];
 }
 
 export interface MetadataEntity {
@@ -139,11 +129,10 @@ export interface TelemetrySummary {
   completion_tokens: number;
   active_streams: number;
   corpus_documents: number;
-  corpus_patches: number;
+  corpus_chunks: number;
   agent_calls: number;
   guardrail_blocks: number;
   avg_latency_ms: number;
   avg_ttft_ms: number;
   services: Record<string, boolean>;
 }
-

@@ -64,15 +64,15 @@ const EXTERNAL_PORTALS = [
 ];
 
 const CUSTOM_METRICS_DOC = [
-  { metric: "pixelrag_llm_requests_total", type: "Counter", desc: "Requests partitioned by model, rag_mode & status" },
+  { metric: "serving_llm_requests_total", type: "Counter", desc: "Requests partitioned by model, rag_mode & status" },
   { metric: "serving_agent_calls_total", type: "Counter", desc: "Multi-agent tool calls by agent, tool & status" },
   { metric: "serving_guardrail_blocks_total", type: "Counter", desc: "Blocked requests/SQL queries by role & reason" },
-  { metric: "pixelrag_llm_ttft_seconds", type: "Histogram", desc: "Time-to-First-Token streaming latency distribution" },
-  { metric: "pixelrag_llm_request_duration_seconds", type: "Histogram", desc: "End-to-end Agent + RAG + VLM serving duration" },
-  { metric: "pixelrag_llm_tokens_total", type: "Counter", desc: "Prompt and completion tokens processed" },
-  { metric: "pixelrag_retrieval_duration_seconds", type: "Histogram", desc: "pgvector dual-vector search duration" },
-  { metric: "pixelrag_cache_events_total", type: "Counter", desc: "Redis semantic response cache hits vs misses" },
-  { metric: "pixelrag_corpus_patches", type: "Gauge", desc: "Active indexed patches/chunks in PostgreSQL pgvector" },
+  { metric: "serving_llm_ttft_seconds", type: "Histogram", desc: "Time-to-First-Token streaming latency distribution" },
+  { metric: "serving_llm_request_duration_seconds", type: "Histogram", desc: "End-to-end Agent + RAG + LLM serving duration" },
+  { metric: "serving_llm_tokens_total", type: "Counter", desc: "Prompt and completion tokens processed" },
+  { metric: "serving_retrieval_duration_seconds", type: "Histogram", desc: "pgvector EM + lexical + RRF search duration" },
+  { metric: "serving_cache_events_total", type: "Counter", desc: "Redis semantic response cache hits vs misses" },
+  { metric: "serving_corpus_chunks", type: "Gauge", desc: "Active indexed chunks in PostgreSQL pgvector" },
 ];
 
 const STACK_SERVICES = [
@@ -169,11 +169,11 @@ export function ObservabilityView({ telemetry, onRefresh }: ObservabilityViewPro
               <HardDrive className="h-4 w-4 text-violet-400" />
             </div>
             <div className="mt-2 font-mono text-2xl font-semibold text-zinc-100">
-              {telemetry?.corpus_patches ?? 0}{" "}
+              {telemetry?.corpus_chunks ?? 0}{" "}
               <span className="text-sm font-normal text-zinc-400">chunks</span>
             </div>
             <div className="mt-1 text-[11px] text-zinc-500">
-              Across {telemetry?.corpus_documents ?? 0} assets
+              Across {telemetry?.corpus_documents ?? 0} docs
             </div>
           </div>
         </div>
@@ -271,4 +271,3 @@ export function ObservabilityView({ telemetry, onRefresh }: ObservabilityViewPro
     </div>
   );
 }
-

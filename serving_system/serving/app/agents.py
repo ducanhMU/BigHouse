@@ -1,4 +1,3 @@
-import json
 import re
 from typing import Any, Optional
 
@@ -7,40 +6,39 @@ import trino
 
 from .config import settings
 from .gemini_client import gemini_service
-from .logging_setup import logger
+from .knowledge_store import knowledge_store
 from .metadata_catalog import metadata_catalog
 from .metrics import AGENT_CALLS_TOTAL, GUARDRAIL_BLOCKS_TOTAL
-from .pixel_rag import pixel_rag
 
 ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
     "user": {
         "label": "Người dùng thường (Data)",
         "description": "Truy vấn dữ liệu doanh thu/KPI qua Superset (Gamma) và Trino Gold (chỉ SELECT gold).",
-        "allowed_agents": ["data", "pixel_rag"],
+        "allowed_agents": ["data", "rag"],
         "default_agent": "data",
         "allowed_tools": [
             "superset_list_resources",
             "superset_execute_sql",
             "trino_query_gold",
-            "pixel_rag_search",
+            "knowledge_search",
         ],
     },
     "catalog": {
         "label": "BA / DA / DS (Catalog)",
         "description": "Tra cứu bảng, mô tả cột, owner, tags và lineage trên OpenMetadata (Data Consumer).",
-        "allowed_agents": ["catalog", "pixel_rag"],
+        "allowed_agents": ["catalog", "rag"],
         "default_agent": "catalog",
         "allowed_tools": [
             "openmetadata_search_tables",
             "openmetadata_table_detail",
             "openmetadata_lineage",
-            "pixel_rag_search",
+            "knowledge_search",
         ],
     },
     "ops": {
         "label": "Quản trị / Vận hành (Ops)",
         "description": "Giám sát Prometheus, log Elasticsearch (logs-docker-*), Airflow DAG runs và nhật ký nạp ops.",
-        "allowed_agents": ["ops", "catalog", "pixel_rag"],
+        "allowed_agents": ["ops", "catalog", "rag"],
         "default_agent": "ops",
         "allowed_tools": [
             "prometheus_query",
@@ -51,7 +49,7 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
             "openmetadata_search_tables",
             "openmetadata_table_detail",
             "openmetadata_lineage",
-            "pixel_rag_search",
+            "knowledge_search",
         ],
     },
 }
@@ -87,7 +85,7 @@ def _ensure_limit(sql: str, limit: int = 50) -> str:
 
 
 class MultiAgentOrchestrator:
-    """Role-based Multi-Agent Gateway matching BigHouse §3.4 (Catalog, Ops, Data, PixelRAG)."""
+    """Role-based Multi-Agent Gateway matching BigHouse §3.4 (Catalog, Ops, Data, pgvector Hybrid RAG)."""
 
     def list_roles(self) -> list[dict[str, Any]]:
         return [
@@ -119,7 +117,6 @@ class MultiAgentOrchestrator:
                 )
             return True, requested_agent, None
 
-        # Auto route within allowed agents
         q = (message or "").lower()
         ops_kw = ("lỗi", "error", "log", "airflow", "dag", "prometheus", "cpu", "ram", "chậm", "ingest_log", "service", "container", "target")
         cat_kw = ("openmetadata", "catalog", "lineage", "nguồn", "cột", "schema", "bảng nào", "owner", "tag", "metadata")
@@ -158,7 +155,7 @@ class MultiAgentOrchestrator:
                 AGENT_CALLS_TOTAL.labels(agent=agent_name, tool=tool_name, status="error").inc()
                 return {"error": str(exc)}
 
-        if agent_name == "pixel_rag":
+        if agent_name == "rag":
             return []
 
         system_inst = self._planner_prompt(user_role, agent_name)
@@ -171,7 +168,6 @@ class MultiAgentOrchestrator:
             max_rounds=4,
         )
 
-        # Fallback probe if GEMINI_API_KEY is unset or planner returned 0 tool calls for an infra agent
         if not traces and declarations:
             default_tool, default_args = self._default_probe_for(agent_name, message)
             if default_tool in allowed_tools:
@@ -193,7 +189,7 @@ class MultiAgentOrchestrator:
             return "prometheus_targets", {}
         if agent_name == "data":
             return "trino_query_gold", {"sql": "SHOW TABLES FROM iceberg.gold"}
-        return "pixel_rag_search", {"query": message, "top_k": 4}
+        return "knowledge_search", {"query": message, "top_k": 4}
 
     @staticmethod
     def _planner_prompt(user_role: str, agent_name: str) -> str:
@@ -312,8 +308,8 @@ class MultiAgentOrchestrator:
         ]
         rag_tool = [
             {
-                "name": "pixel_rag_search",
-                "description": "Search indexed multimodal documents, diagrams, and synced Gold summaries in pgvector.",
+                "name": "knowledge_search",
+                "description": "Hybrid search (pgvector EM + lexical tsvector/pg_trgm + RRF) over indexed docs & synced Gold summaries.",
                 "parameters": {
                     "type": "OBJECT",
                     "properties": {
@@ -372,12 +368,11 @@ class MultiAgentOrchestrator:
             return self._superset_list_resources()
         if name == "superset_execute_sql":
             return self._superset_execute_sql(str(args.get("sql", "")))
-        if name == "pixel_rag_search":
-            hits = pixel_rag.search(query=str(args.get("query", "")), top_k=int(args.get("top_k", 4)))
+        if name == "knowledge_search":
+            hits = knowledge_store.search(query=str(args.get("query", "")), top_k=int(args.get("top_k", 4)))
             return {"matches": hits}
         return {"error": f"Unknown tool: {name}"}
 
-    # --- Concrete Read-Only Infrastructure Connectors ---
     def _prometheus_query(self, promql: str) -> dict[str, Any]:
         with httpx.Client(timeout=8.0) as client:
             r = client.get(f"{settings.prometheus_url.rstrip('/')}/api/v1/query", params={"query": promql})
@@ -570,7 +565,6 @@ class MultiAgentOrchestrator:
                 "rows": (payload.get("data") or [])[:50],
             }
 
-    # --- Health checks for Ops dependencies ---
     @staticmethod
     def check_prometheus() -> bool:
         try:
@@ -609,4 +603,3 @@ class MultiAgentOrchestrator:
 
 
 agent_orchestrator = MultiAgentOrchestrator()
-

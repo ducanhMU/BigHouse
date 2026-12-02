@@ -2,7 +2,7 @@ import {
   Activity,
   Database,
   ExternalLink,
-  Image as ImageIcon,
+  FileText,
   Layers,
   MessageSquare,
   PanelLeftClose,
@@ -28,7 +28,7 @@ interface SidebarProps {
 
 const NAV_ITEMS: { id: TabId; label: string; icon: typeof MessageSquare }[] = [
   { id: "chat", label: "Multi-Agent Chat", icon: MessageSquare },
-  { id: "knowledge", label: "Gold & PixelRAG Corpus", icon: ImageIcon },
+  { id: "knowledge", label: "Gold & pgvector Corpus", icon: FileText },
   { id: "metadata", label: "Catalog & Audit", icon: Layers },
   { id: "observability", label: "Observability Hub", icon: Activity },
 ];
@@ -96,7 +96,7 @@ export function Sidebar({
                   coreHealthy ? "bg-emerald-400" : "bg-amber-400"
                 }`}
               />
-              <span>Multi-Agent + PixelRAG</span>
+              <span>Multi-Agent + pgvector</span>
             </div>
           </div>
         </div>
@@ -228,4 +228,3 @@ export function Sidebar({
     </aside>
   );
 }
-

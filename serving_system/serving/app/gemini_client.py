@@ -1,5 +1,4 @@
 import hashlib
-import json
 import math
 from typing import Any, Callable, Generator, Optional
 
@@ -12,7 +11,7 @@ from .metrics import GEMINI_API_CALLS_TOTAL
 
 
 class GeminiService:
-    """Wrapper over google-genai SDK for multimodal vision indexing, embeddings, tool-calling, and streaming."""
+    """Wrapper over google-genai SDK for embeddings, tool-calling, and multimodal streaming."""
 
     def __init__(self) -> None:
         self._client: Optional[genai.Client] = None
@@ -43,51 +42,6 @@ class GeminiService:
                 logger.warning("gemini_embed_fallback", error=str(exc))
 
         return self._deterministic_fallback_embedding(clean_text, settings.embedding_dim)
-
-    def analyze_image_for_rag(self, image_bytes: bytes, mime_type: str, filename: str) -> dict[str, Any]:
-        """Use Gemini multimodal vision to extract caption, OCR text, and quadrant notes for Pixel RAG."""
-        prompt = (
-            "You are a precision multimodal visual document indexer for Pixel RAG. "
-            "Analyze this image carefully and return ONLY valid JSON with these keys:\n"
-            '- "caption": concise 2-3 sentence description of the visual content, layout, charts, diagrams, or objects.\n'
-            '- "ocr_text": verbatim readable text, labels, numbers, table values, or code visible in the image.\n'
-            '- "visual_elements": list of up to 8 key visual entities/components.\n'
-            '- "quadrants": object with keys "top_left", "top_right", "bottom_left", "bottom_right" '
-            "briefly describing what appears in each quadrant of the image.\n"
-        )
-
-        if self.client is not None:
-            try:
-                resp = self.client.models.generate_content(
-                    model=settings.gemini_chat_model,
-                    contents=[
-                        types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-                        prompt,
-                    ],
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.1,
-                    ),
-                )
-                GEMINI_API_CALLS_TOTAL.labels(operation="vision_index", status="ok").inc()
-                parsed = json.loads(resp.text or "{}")
-                if isinstance(parsed, dict):
-                    return {
-                        "caption": str(parsed.get("caption", "")),
-                        "ocr_text": str(parsed.get("ocr_text", "")),
-                        "visual_elements": parsed.get("visual_elements", []),
-                        "quadrants": parsed.get("quadrants", {}),
-                    }
-            except Exception as exc:
-                GEMINI_API_CALLS_TOTAL.labels(operation="vision_index", status="error").inc()
-                logger.warning("gemini_vision_index_fallback", filename=filename, error=str(exc))
-
-        return {
-            "caption": f"Visual image asset '{filename}' indexed at pixel level.",
-            "ocr_text": "",
-            "visual_elements": [filename],
-            "quadrants": {},
-        }
 
     def run_tool_planning(
         self,
@@ -167,15 +121,14 @@ class GeminiService:
         image_parts: list[tuple[bytes, str, str]],
         temperature: float = 0.3,
     ) -> Generator[dict[str, Any], None, None]:
-        """Stream text chunks from Gemini VLM along with token usage metadata."""
+        """Stream text chunks from Gemini along with token usage metadata."""
         if self.client is None:
             yield {
                 "type": "text",
                 "text": (
                     "**GEMINI_API_KEY chưa được cấu hình** trong `.env`.\n\n"
-                    "Nếu bạn vừa gọi agent/tool nội bộ, kết quả dữ liệu trực tiếp từ hạ tầng "
-                    "(OpenMetadata / Superset / Trino / Prometheus / Elasticsearch / Airflow / PixelRAG) "
-                    "vẫn hiển thị ở phần **Agent Tool Traces** & **Citations**."
+                    "Kết quả truy vấn trực tiếp từ hạ tầng (OpenMetadata / Superset / Trino / "
+                    "Prometheus / Elasticsearch / Airflow / pgvector) vẫn hiển thị ở phần **Tool Traces & Citations**."
                 ),
             }
             yield {"type": "usage", "prompt_tokens": 0, "completion_tokens": 0}
@@ -190,7 +143,7 @@ class GeminiService:
 
         user_parts: list[Any] = []
         for img_bytes, mime, label in image_parts:
-            user_parts.append(types.Part.from_text(text=f"[Visual Reference: {label}]"))
+            user_parts.append(types.Part.from_text(text=f"[Image Attachment: {label}]"))
             user_parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime))
         user_parts.append(types.Part.from_text(text=user_prompt))
         contents.append(types.Content(role="user", parts=user_parts))
@@ -257,4 +210,3 @@ class GeminiService:
 
 
 gemini_service = GeminiService()
-

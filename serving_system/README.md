@@ -1,4 +1,4 @@
-# serving_system/ — Chatbot multi-agent + PixelRAG (xuan_kien)
+# serving_system/ — Chatbot multi-agent (xuan_kien)
 
 Chatbot tự lo guardrail và phân quyền người dùng; hạ tầng cấp **tài khoản chỉ đọc cho từng agent** (thiết kế: [kiến trúc §3.4](../docs/kien-truc-va-phuong-an.md)).
 
@@ -20,9 +20,9 @@ Mọi tài khoản trên đã được kiểm: ghi/xoá/đọc ngoài phạm vi 
 
 - **`serving-gateway`** (`serving/`, cổng `${BIND_IP}:8502` → `8000`):
   - **Multi-Agent + Guardrail (`app/agents.py`)**: định tuyến theo vai trò `user` (Data: Superset + Trino `gold`), `catalog` (OpenMetadata Data Consumer), `ops` (Prometheus + Elasticsearch `logs-docker-*` + Airflow v2 + Trino `ops`); chặn truy vấn DDL/DML hoặc truy cập ngoài phạm vi role.
-  - **PixelRAG trên `pgvector` (`app/pixel_rag.py`)**: lưu dual-vector (`semantic` 768-dim + `visual` 24-dim) ngay trong PostgreSQL DB `serving` (không dựng thêm Qdrant), tài sản ảnh/PDF lưu trên volume `serving-assets` (hoặc Silo S3 nếu được cấp `SERVING_S3_ACCESS_KEY`/`SERVING_S3_SECRET_KEY`).
+  - **Hybrid RAG trên `pgvector` (`app/knowledge_store.py`)**: kết hợp `halfvec(768)` HNSW + lexical (`tsvector` + `pg_trgm`) qua Reciprocal Rank Fusion (RRF) ngay trong PostgreSQL DB `serving`.
   - **Lakehouse Gold Connector (`app/lakehouse_connector.py`)**: kết nối Lakekeeper (`http://lakekeeper:8181/catalog`) + Trino `iceberg.gold` (`serving_user`), nhận webhook từ Airflow tại `POST /api/lakehouse/webhook/airflow`.
-  - **Observability**: xuất Prometheus metrics tại `/metrics` (`pixelrag_*`, `serving_agent_calls_total`, `serving_guardrail_blocks_total`) và log JSON ra `stdout` cho Filebeat thu vào Elasticsearch.
+  - **Observability**: xuất Prometheus metrics tại `/metrics` (`serving_*`) và log JSON ra `stdout` cho Filebeat thu vào Elasticsearch.
 - **`serving-ui`** (`ui/`, cổng `${BIND_IP}:8501` → `80`): React + TypeScript + Nginx reverse proxy `/api/`, `/v1/`, `/metrics` tới `serving-gateway:8000`.
 
 ## Chạy & triển khai

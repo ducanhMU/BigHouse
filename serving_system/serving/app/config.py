@@ -29,14 +29,6 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 2
 
-    # Hybrid PixelRAG Asset Storage (Silo S3 when provisioned, else local /data/pixelrag volume)
-    s3_endpoint: str = "http://object-storage:9000"
-    serving_s3_access_key: str = ""
-    serving_s3_secret_key: str = ""
-    serving_s3_raw_bucket: str = "serving-raw"
-    serving_s3_patch_bucket: str = "serving-patches"
-    local_asset_dir: str = "/data/pixelrag"
-
     # Lakekeeper + Trino (role-scoped accounts from BigHouse)
     lakekeeper_catalog_uri: str = "http://lakekeeper:8181/catalog"
     lakekeeper_warehouse: str = "lakehouse"
@@ -74,4 +66,3 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-
