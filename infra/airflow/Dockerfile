@@ -1,5 +1,5 @@
 # Airflow + Java 17 + pyspark (driver Spark client mode) + Iceberg jars + dbt-trino (venv riêng)
-ARG AIRFLOW_BASE_IMAGE
+ARG AIRFLOW_BASE_IMAGE=apache/airflow:3.3.2-python3.12
 FROM ${AIRFLOW_BASE_IMAGE}
 ARG SPARK_VERSION
 ARG ICEBERG_VERSION
