@@ -24,13 +24,13 @@
 ssh lakehouse          # vào server
 sudo -s                # lên root
 cd /opt/lakehouse      # bản chạy chính của cả nhóm
-git pull               # lấy code mới nhất từ main (cron cũng tự kéo mỗi 2 phút)
+git pull               # lấy code mới nhất từ main (không có tự kéo — ai cần thì kéo)
 docker compose ps      # xem trạng thái; make up / make test / docker compose restart <service> ...
 ```
 
 Giữ **5 quy tắc** để không làm hỏng việc của nhau:
 
-1. **Mọi thao tác trong `/opt/lakehouse` làm bằng root** (kể cả `git pull`). Cron kéo code cũng chạy bằng root; trộn user khác sẽ làm file đổi chủ và cron dừng âm thầm.
+1. **Mọi thao tác trong `/opt/lakehouse` làm bằng root** (kể cả `git pull`). Trộn user khác sẽ làm file đổi chủ và lần `git pull` sau bị lỗi quyền.
 2. **Không sửa tay file trong `/opt/lakehouse`.** Muốn đổi thì commit lên `main` rồi `git pull`. Sửa tay làm `git pull` bị kẹt.
 3. **Thử nghiệm riêng thì đặt tên project riêng**, nối vào network `lakehouse` để gọi Trino, Kafka, PG…: `docker compose -p dev_<tên> up -d` trong clone riêng `~/lakehouse`. **Không** `make up/down` trong clone riêng (Makefile tự chặn, vì nó đè lên container của cả nhóm).
 4. **Không xoá thứ không phải của mình:** không `docker volume rm`, `docker system prune --volumes`, `make clean`. Dữ liệu chính nằm trên volume ngoài nên `down -v` không xoá được, nhưng `docker volume rm` thì xoá được.
@@ -109,7 +109,7 @@ flowchart LR
   C --> D["Pull Request"]
   D --> E["Chủ vùng duyệt<br/>(CODEOWNERS)"]
   E --> F["Merge main"]
-  F --> G["Server tự git pull<br/>DAG, dbt, job, dashboard có hiệu lực"]
+  F --> G["git pull trên server<br/>DAG, dbt, job, dashboard có hiệu lực"]
 ```
 
 - `infra/` thay đổi thì duc_anh áp (`make up`) và báo nhóm.

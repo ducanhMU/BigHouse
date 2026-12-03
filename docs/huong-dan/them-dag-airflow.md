@@ -4,7 +4,7 @@
 2. Dùng sẵn: conn `trino_default` (SQL), `spark_default` + `pool="spark"` (Spark), lệnh dbt `/opt/dbt-venv/bin/dbt ... --project-dir $DBT_PROJECT_DIR`.
 3. Chạy theo dữ liệu mới thay vì đoán giờ: `schedule=[Asset("iceberg://lakehouse/bronze/<bảng>")]`; bảng mình ghi khai `outlets=[Asset(...)]`.
 4. Quy tắc: không gọi DB/API/`Variable.get` ở top-level; có `retries`; mỗi bảng một DAG ghi.
-5. PR → merge `main` → sau ≤ 2 phút DAG xuất hiện (tạm dừng) → bật trên UI.
+5. PR → merge `main` → trên server `git pull` trong `/opt/lakehouse` (bằng root) → sau ít giây DAG xuất hiện (tạm dừng) → bật trên UI.
 
 ```python
 from datetime import datetime, timedelta

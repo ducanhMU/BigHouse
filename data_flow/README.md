@@ -31,6 +31,6 @@ Tên `bronze.<nguồn>__<bảng>`; giữ nguyên cột nguồn + `_ingest_ts`, `
 2. Cần nạp bảng/topic mới → issue **"Yêu cầu nạp dữ liệu"** (duc_anh làm phần bronze).
 3. Viết job silver (`lakehouse/spark_jobs/`), model gold (`lakehouse/dbt/`), DAG (`lakehouse/dags/`).
 4. Chạy thử vào `dev_<tên>`: `sudo lh dbt build --select ...`, `sudo lh spark-submit ...`.
-5. PR → duyệt → merge `main` → server tự kéo code.
+5. PR → duyệt → merge `main` → lên server `sudo -s`, `cd /opt/lakehouse && git pull`.
 
 Hướng dẫn: [thêm DAG](../docs/huong-dan/them-dag-airflow.md) · [thêm job Spark](../docs/huong-dan/them-job-spark.md) · [thêm model dbt](../docs/huong-dan/them-model-dbt.md).

@@ -73,16 +73,18 @@ Trên laptop (Docker Desktop) hai thứ này không hiển thị đúng, nên ph
 - **Grafana → Hạ tầng → Hệ thống**: biểu đồ CPU/RAM **theo từng service** có dữ liệu (cAdvisor), và ô "Đĩa đã dùng" có số (node-exporter, mountpoint `/`).
 - Trường hợp trống: `docker compose logs cadvisor node-exporter`.
 
-## 6. Tự cập nhật code `data_flow/` và `observability/` từ `main`
+## 6. Cập nhật code trên server (kéo tay)
 
-DAG, job Spark, dbt, dashboard được mount thẳng từ `/opt/lakehouse`. Cho server tự kéo `main` mỗi 2 phút (cron của **root**, vì giai đoạn phát triển mọi người thao tác `/opt/lakehouse` bằng root):
+DAG, job Spark, dbt, dashboard được mount thẳng từ `/opt/lakehouse`. Giai đoạn phát triển **không** tự kéo code: ai cần thì lên root rồi kéo tay, để thấy và xử lý conflict nếu có.
 
 ```bash
-sudo git config --global --add safe.directory /opt/lakehouse
-( sudo crontab -l 2>/dev/null; echo '*/2 * * * * cd /opt/lakehouse && git pull --ff-only -q >> /var/log/lakehouse-pull.log 2>&1' ) | sudo crontab -
+sudo -s
+cd /opt/lakehouse
+git config --global --add safe.directory /opt/lakehouse   # một lần
+git pull
 ```
 
-Thay đổi trong `infra/` **không** tự áp. Người làm hạ tầng chạy `make up` sau khi merge.
+Sau `git pull`: DAG, dbt, job, dashboard có hiệu lực ngay. Thay đổi trong `infra/` thì chạy thêm `make up` (báo nhóm trước).
 
 ## 7. Giao cho thành viên
 
