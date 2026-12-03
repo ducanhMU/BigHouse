@@ -63,4 +63,6 @@ services:
     mem_limit: 512m
 
 volumes:
-  kafka-data:
+  kafka-data:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_kafka-data

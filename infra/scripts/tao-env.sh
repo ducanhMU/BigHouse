@@ -30,7 +30,9 @@ while IFS= read -r line; do
   added=$((added+1))
 done < "$EXAMPLE"
 
-chmod 600 "$ENV"
+# Trên server (thư mục thuộc nhóm lh-infra): nhóm đọc được để chạy `docker compose` trong /opt/lakehouse.
+# Có quyền docker là đọc được mọi bí mật qua container, nên giấu .env với nhóm này không có ý nghĩa.
+if [ "$(stat -c %G . 2>/dev/null)" = "lh-infra" ]; then chmod 640 "$ENV"; else chmod 600 "$ENV"; fi
 
 # File mật khẩu cho dịch vụ đọc từ file (không qua biến môi trường)
 val() { grep "^$1=" "$ENV" | head -1 | cut -d= -f2-; }

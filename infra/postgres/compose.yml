@@ -53,4 +53,6 @@ services:
     entrypoint: ["bash", "/init/init.sh"]
 
 volumes:
-  postgres-data:
+  postgres-data:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_postgres-data

@@ -16,25 +16,42 @@
 
 ## 2. Tài khoản trên server (Linux)
 
-| Nhóm Linux | Thành viên | Được làm |
-|---|---|---|
-| `lh-infra` (+ nhóm `docker`) | duc_anh | Toàn quyền Docker: `make up/down/clean`, sửa hạ tầng |
-| `lh-dev` | thu_hien, luu_ly, xuan_kien | ssh vào, mở tunnel tới các UI; có clone repo riêng trong `~/lakehouse`; chạy lệnh `lh` (bên dưới). **Không có quyền Docker** |
+### Giai đoạn phát triển (hiện tại, đến khi hệ thống ổn định)
 
-Vì sao thành viên không có quyền Docker: có quyền Docker là gần như có quyền root, và một lệnh nhầm (`docker compose down -v`) xoá dữ liệu của cả nhóm. Những việc cần làm được gói vào lệnh **`lh`**. Lệnh này chạy bằng `sudo` nhưng chỉ cho phép một danh sách việc cố định:
+**Cả nhóm có quyền Docker** (nhóm `lh-infra` + `docker`). Ai cũng tự build image, chạy container, thử thành phần mới được. Lệnh `lh` vẫn còn nhưng chỉ để tiện, không bắt buộc.
 
-| Lệnh | Tác dụng | Ai dùng |
-|---|---|---|
-| `lh status` | Trạng thái mọi service | Mọi người |
-| `lh logs <service>` | Xem log một service (có `-f`, `--since`) | Mọi người |
-| `lh spark-submit <file.py>` | Chạy thử job Spark từ clone của mình, ghi vào `dev_<tên>` | data flow |
-| `lh dbt <lệnh>` | Chạy dbt từ clone của mình, target `dev_<tên>` | data flow |
-| `lh restart <service>` | Restart service **trong vùng của mình** (vd service trong `serving_system/`) | Chủ vùng |
-| `lh deploy serving` | Áp `serving_system/` từ `main` | xuan_kien |
+Đổi lại, mọi người giữ **5 quy tắc** để không làm hỏng việc của nhau:
+
+1. **Stack chung chỉ chạy từ `/opt/lakehouse`.** Không `make up/down` trong clone cá nhân. Makefile tự chặn, vì clone cá nhân dùng cùng tên project `lakehouse` nên sẽ đè lên container của cả nhóm.
+2. **Thử nghiệm riêng thì đặt tên project riêng** và nối vào network `lakehouse` để gọi được Trino, Kafka, PG…:
+   ```bash
+   cd ~/lakehouse/serving_system      # compose.yml của bạn
+   docker compose -p dev_<tên> up -d  # container tên dev_<tên>-..., không đụng stack chung
+   docker compose -p dev_<tên> down   # tắt phần của mình
+   ```
+   Trong `compose.yml` riêng: `networks: {default: {name: lakehouse, external: true}}`, đặt `mem_limit` cho từng service, và cổng chỉ bind `127.0.0.1` với số **khác** các cổng trong [infra/README.md](../infra/README.md).
+3. **Không sửa file trong `/opt/lakehouse`.** Server tự `git pull` từ `main` mỗi 2 phút; sửa tay sẽ làm việc tự kéo code dừng lại. Muốn đổi thì commit vào `main` (hoặc PR).
+4. **Không xoá thứ không phải của mình:** không `docker volume rm`, `docker system prune -a --volumes`, `make clean`. Dữ liệu chính (PostgreSQL, object storage, Kafka, Grafana, NiFi) nằm trên **volume ngoài**, nên `docker compose down -v` không xoá được. Nhưng `docker volume rm lakehouse_...` vẫn xoá được.
+5. **Restart service chung thì báo trong kênh nhóm** (`docker compose restart trino` trong `/opt/lakehouse`). Đổi cấu hình trong `infra/` thì qua PR để duc_anh xem.
+
+Dùng chung tài nguyên (8 vCPU, 43 GB, stack chung đã dùng khoảng 30 GB): xem `docker stats --no-stream` trước khi bật thứ nặng, tắt container thử nghiệm khi xong.
+
+### Giai đoạn vận hành (sau này, khi có người dùng thật)
+
+Thu lại quyền: chỉ người vận hành có Docker, thành viên chuyển sang nhóm `lh-dev` và làm qua lệnh `lh`. Lệnh này chạy bằng `sudo` nhưng chỉ cho phép một danh sách việc cố định:
+
+| Lệnh | Tác dụng |
+|---|---|
+| `lh status` / `lh logs <service>` | Trạng thái, log |
+| `lh spark-submit <file.py>` / `lh dbt <lệnh>` | Chạy thử job từ clone của mình, ghi vào `dev_<tên>` |
+| `lh restart <service>` | Restart service trong vùng của mình |
+| `lh deploy serving` | Áp `serving_system/` từ `main` |
+
+Chuyển bằng: `sudo gpasswd -d <user> docker && sudo gpasswd -d <user> lh-infra`, rồi chạy `thiet-lap-server.sh --dev <user>`.
 
 Thành viên mới nhận tài khoản thế nào:
 1. Gửi SSH public key cho duc_anh.
-2. Quản trị server tạo user Linux và thêm vào nhóm `lh-dev`.
+2. duc_anh tạo user Linux và thêm vào nhóm `lh-infra` + `docker` (giai đoạn phát triển).
 3. duc_anh tạo tài khoản trên các hệ thống bên dưới và đặt file `~/.lakehouse-credentials` (chỉ người đó đọc được) trong home. **Mật khẩu không gửi qua chat.**
 4. Làm theo `docs/huong-dan/bat-dau.md`.
 

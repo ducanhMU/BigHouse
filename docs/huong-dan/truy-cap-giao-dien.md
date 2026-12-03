@@ -34,7 +34,7 @@ cat ~/.ssh/id_ed25519.pub
 ```
 
 - Lệnh `ssh-keygen` hỏi passphrase: nên đặt.
-- Dòng mà `cat` in ra là public key. Gửi nó cho duc_anh để được tạo tài khoản và thêm vào nhóm `lh-dev`.
+- Dòng mà `cat` in ra là public key. Gửi nó cho duc_anh để được tạo tài khoản trên server.
 - **Tuyệt đối không gửi** file `id_ed25519`, là file không có đuôi `.pub`.
 
 ## Bước 2: khai báo `~/.ssh/config` trên laptop

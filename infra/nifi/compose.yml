@@ -70,10 +70,18 @@ services:
     cpus: 2
 
 volumes:
-  nifi-conf:
-  nifi-state:
-  nifi-database:
-  nifi-flowfile:
+  nifi-conf:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_nifi-conf
+  nifi-state:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_nifi-state
+  nifi-database:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_nifi-database
+  nifi-flowfile:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_nifi-flowfile
   nifi-content:
   nifi-provenance:
   nifi-logs:

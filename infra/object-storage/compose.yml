@@ -44,4 +44,6 @@ services:
     entrypoint: ["/bin/sh", "/init.sh"]
 
 volumes:
-  object-storage-data:
+  object-storage-data:   # dữ liệu chính: volume ngoài, `down -v` không xoá được (make volumes tạo)
+    external: true
+    name: lakehouse_object-storage-data
