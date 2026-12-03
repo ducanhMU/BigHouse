@@ -75,10 +75,11 @@ Trên laptop (Docker Desktop) hai thứ này không hiển thị đúng, nên ph
 
 ## 6. Tự cập nhật code `data_flow/` và `observability/` từ `main`
 
-DAG, job Spark, dbt, dashboard được mount thẳng từ `/opt/lakehouse`. Cho server tự kéo `main` mỗi 2 phút:
+DAG, job Spark, dbt, dashboard được mount thẳng từ `/opt/lakehouse`. Cho server tự kéo `main` mỗi 2 phút (cron của **root**, vì giai đoạn phát triển mọi người thao tác `/opt/lakehouse` bằng root):
 
 ```bash
-( crontab -l 2>/dev/null; echo '*/2 * * * * cd /opt/lakehouse && git pull --ff-only -q >> /tmp/lakehouse-pull.log 2>&1' ) | crontab -
+sudo git config --global --add safe.directory /opt/lakehouse
+( sudo crontab -l 2>/dev/null; echo '*/2 * * * * cd /opt/lakehouse && git pull --ff-only -q >> /var/log/lakehouse-pull.log 2>&1' ) | sudo crontab -
 ```
 
 Thay đổi trong `infra/` **không** tự áp. Người làm hạ tầng chạy `make up` sau khi merge.

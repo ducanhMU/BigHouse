@@ -48,6 +48,13 @@ SUDO
 chmod 440 /etc/sudoers.d/lakehouse
 visudo -cf /etc/sudoers.d/lakehouse >/dev/null && echo "sudoers: OK"
 
+# Giai đoạn phát triển: nhóm lh-infra có sudo đầy đủ, không mật khẩu (user chỉ đăng nhập bằng key).
+# Thu lại khi vận hành: rm /etc/sudoers.d/lakehouse-team
+echo '%lh-infra ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/lakehouse-team
+chmod 440 /etc/sudoers.d/lakehouse-team
+visudo -cf /etc/sudoers.d/lakehouse-team >/dev/null && echo "sudoers lh-infra (root không mật khẩu): OK"
+git config --global --add safe.directory /opt/lakehouse 2>/dev/null || true
+
 # Gợi ý cho Elasticsearch/Kafka (hỏi trước khi bật): vm.swappiness=10
 echo
 echo "Xong. Thành viên đăng nhập lại để nhận nhóm mới, rồi dùng: sudo lh status"
