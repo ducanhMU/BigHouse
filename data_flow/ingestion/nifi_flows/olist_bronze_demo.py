@@ -40,6 +40,10 @@ def psql(sql, db="postgres"):
     return out
 
 
+def norm(x):
+    return re.sub(r"[^a-z0-9]", "", x.lower())
+
+
 def safe(c):
     return re.sub(r"[^a-z0-9_]", "_", c.strip().lower())
 
@@ -112,9 +116,9 @@ class Flow:
             labels = labels if isinstance(labels, tuple) else (labels,)
             key = None
             for lab in labels:
-                l = lab.lower()
-                exact = [k for k, d in desc.items() if l in (k.lower(), (d.get("displayName") or "").lower())]
-                part = [k for k, d in desc.items() if l in k.lower() or l in (d.get("displayName") or "").lower()]
+                l = norm(lab)       # so khớp bỏ qua hoa/thường, khoảng trắng, dấu câu ("FlowFile" = "Flow File")
+                exact = [k for k, d in desc.items() if l in (norm(k), norm(d.get("displayName") or ""))]
+                part = [k for k, d in desc.items() if l in norm(k) or l in norm(d.get("displayName") or "")]
                 key = (exact or (part if len(part) == 1 else [None]))[0]
                 if key:
                     break
@@ -203,7 +207,7 @@ class Flow:
                 "Database Connection Pooling Service": dbcp["id"],
                 ("SQL Query", "SQL select query"): sql_cho(src, cols, bronze),
                 "Record Writer": writer["id"],
-                "Max Rows Per Flow File": "50000"}, x=420, y=y)
+                ("Max Rows Per FlowFile", "Max Rows Per Flow File"): "50000"}, x=420, y=y)
             put = self.proc(pg, f"{pkg}.processors.iceberg.PutIcebergRecord", f"Ghi bronze.{bronze}", {
                 "Iceberg Catalog": catalog["id"], "Iceberg Writer": pw["id"], "Record Reader": reader["id"],
                 "Namespace": "bronze", "Table Name": bronze}, x=840, y=y)
