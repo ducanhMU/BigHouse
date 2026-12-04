@@ -1,0 +1,28 @@
+version: 2
+models:
+  - name: sales__orders_wide
+    description: "1 dòng = 1 đơn. Tiền theo đơn vị `currency` của thị trường (BRL với BR). Thời điểm UTC; *_date_local theo giờ địa phương thị trường."
+    columns:
+      - name: order_key
+        description: "<source_system>:<mã đơn nguồn>"
+        tests: [unique, not_null]
+      - name: market
+        tests:
+          - not_null
+          - accepted_values: {values: ["BR", "UK", "VN", "US"]}
+      - name: status
+        description: "Trạng thái chung; NULL nếu trạng thái nguồn lạ (R-ORD-02)"
+        tests:
+          - accepted_values: {values: ["placed", "paid", "shipped", "delivered", "canceled", "returned"]}
+      - name: order_value_local
+        description: "Giá trị đơn = doanh thu hàng + phí vận chuyển − giảm giá"
+        tests: [not_null]
+      - name: purchase_date_local
+        tests: [not_null]
+  - name: sales__daily
+    description: "1 dòng = 1 thị trường × 1 ngày đặt hàng. Chỉ đơn hợp lệ (is_valid_sale)."
+    columns:
+      - name: sale_date
+        tests: [not_null]
+      - name: n_orders
+        tests: [not_null]

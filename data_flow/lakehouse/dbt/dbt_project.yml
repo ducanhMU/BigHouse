@@ -9,3 +9,5 @@ models:
     +materialized: table
     smoke:
       +schema: gold
+    sales:
+      +schema: gold
