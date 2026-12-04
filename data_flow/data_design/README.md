@@ -2,7 +2,7 @@
 
 > Bản thiết kế dữ liệu chung của cả nhóm. Mục tiêu: **chốt bài toán và các luồng dữ liệu trước**, hệ thống triển khai sau chỉ việc làm theo.
 > Phụ trách: thu_hien, luu_ly (luồng, silver, gold) · duc_anh (nguồn → bronze) · xuan_kien (phục vụ).
-> Trạng thái: **bản đề xuất 04/12/2026, phiên bản 2**. Các mục ⚠️ cần chốt (xem cuối trang).
+> Trạng thái: **đã chốt 05/12/2026 (phiên bản 2)**. Thay đổi thiết kế từ đây: sửa file tương ứng qua PR, ghi lý do trong mô tả PR.
 
 ## 1. Câu chuyện dữ liệu
 
@@ -99,10 +99,13 @@ Chi tiết bảng: [05-gold-theo-chu-de.md](05-gold-theo-chu-de.md).
 | **P2 — text + live** | Amazon reviews/metadata, Bitext; generator live VN/US ghi `shop` DB; Spark ML cảm xúc + intent | Cảm xúc khách hàng, tìm kiếm ngữ nghĩa, ML datasets |
 | **P3 — mở rộng** | ALS gợi ý, dự đoán phiên mua, REES46 phát lại để thử tải | Gợi ý trong chatbot, báo cáo hiệu năng |
 
-## 7. ⚠️ Cần chốt
+## 7. Các quyết định đã chốt (05/12/2026)
 
-1. ~~Số thị trường~~ — **đã chốt 05/12: giữ 4 thị trường** (BR, UK, VN, US).
-2. ~~Danh mục Amazon~~ — **đã chốt: giữ đủ 33 danh mục, lấy mẫu theo sản phẩm** (~5 triệu review), [06 §3](06-nguon-du-lieu.md).
-3. **Quy ước thời gian**: lưu UTC + ngày theo giờ địa phương thị trường ([00 §4](00-quy-uoc-chung.md#4-thời-gian)).
-4. **Chủ sở hữu** từng chủ đề gold và generator.
-5. **`shop` DB của generator**: DB riêng `src-shop-db` (khuyến nghị) trong PostgreSQL chung giai đoạn này; cần role ghi.
+1. **4 thị trường**: BR (Olist), UK (UCI Online Retail II), VN và US (generator, nền tảng `shop`).
+2. **Amazon Reviews 2023**: giữ đủ 33 danh mục, lấy mẫu theo sản phẩm (~5 triệu review), [06 §3](06-nguon-du-lieu.md).
+3. **Thời gian**: lưu UTC + ngày theo giờ địa phương thị trường ([00 §4](00-quy-uoc-chung.md#4-thời-gian)).
+4. **Không lưu ảnh**: chỉ giữ `main_image_url` có sẵn trong metadata.
+5. **`shop` DB**: DB riêng `src-shop-db` trong PostgreSQL chung giai đoạn này, role `shop_app` có quyền ghi (duc_anh tạo).
+6. **Gold tổ chức theo chủ đề**, một schema `gold`, tiền tố `<chủ đề>__`.
+
+Còn mở: **chủ sở hữu** từng chủ đề gold và generator (phân công trong buổi họp nhóm, ghi vào bảng §4).
