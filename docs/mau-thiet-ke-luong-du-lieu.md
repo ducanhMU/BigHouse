@@ -1,7 +1,7 @@
 # Mẫu thiết kế luồng dữ liệu
 
 > Dùng trong buổi chốt bài toán & dữ liệu (01/12) và mỗi khi thêm luồng mới.
-> Mỗi luồng (một nhóm bảng phục vụ một bài toán) điền một bản. Lưu tại `data_flow/thiet-ke/<ten-luong>.md`.
+> Mỗi luồng (một nhóm bảng phục vụ một bài toán) điền một bản. Lưu tại `data_flow/data_design/<số>-<ten-luong>.md`; quy ước chung ở `data_flow/data_design/00-quy-uoc-chung.md`.
 
 ## 0. Bài toán
 

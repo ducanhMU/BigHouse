@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lakehouse/web.tracking.events/v1",
+  "title": "web.tracking.events v1",
+  "description": "Sự kiện hành vi người dùng (clickstream). Key Kafka = session_id. Xem data_flow/data_design/02-luong-streaming-hanh-vi.md §6.",
+  "type": "object",
+  "required": ["event_id", "event_type", "schema_version", "event_ts", "sent_ts", "sent_sim_ts", "session_id", "anonymous_id", "device", "channel", "page", "properties"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "event_type": {
+      "type": "string",
+      "enum": ["session_start", "page_view", "login", "search", "product_view", "add_to_cart", "remove_from_cart", "begin_checkout", "add_payment_info", "purchase"]
+    },
+    "schema_version": {"type": "integer", "minimum": 1},
+    "event_ts": {"type": "string", "format": "date-time", "description": "Lúc sự kiện xảy ra, đồng hồ mô phỏng, ISO-8601 có offset"},
+    "sent_sim_ts": {"type": "string", "format": "date-time", "description": "Lúc gửi, đồng hồ mô phỏng, ISO-8601 có offset"},
+    "sent_ts": {"type": "string", "format": "date-time", "description": "Lúc gửi, đồng hồ thật, UTC"},
+    "session_id": {"type": "string", "format": "uuid"},
+    "anonymous_id": {"type": "string", "format": "uuid"},
+    "customer_unique_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{32}$"},
+    "device": {"type": "string", "enum": ["mobile_app", "mobile_web", "desktop"]},
+    "channel": {"type": "string", "enum": ["organic_search", "paid_search", "social", "email", "direct", "referral"]},
+    "geo_state": {"type": ["string", "null"], "pattern": "^[A-Z]{2}$"},
+    "page": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {"type": "string", "enum": ["home", "category", "search", "product", "cart", "checkout", "confirmation"]},
+        "url": {"type": "string"}
+      }
+    },
+    "properties": {"type": "object", "description": "Trường riêng theo event_type; trường lạ được phép (schema_version sau)"}
+  },
+  "allOf": [
+    {"if": {"properties": {"event_type": {"const": "session_start"}}},
+     "then": {"properties": {"properties": {"required": ["landing_page"], "properties": {"landing_page": {"type": "string"}, "referrer": {"type": ["string", "null"]}}}}}},
+    {"if": {"properties": {"event_type": {"const": "login"}}},
+     "then": {"properties": {"customer_unique_id": {"type": "string"}}}},
+    {"if": {"properties": {"event_type": {"const": "search"}}},
+     "then": {"properties": {"properties": {"required": ["query", "n_results"], "properties": {"query": {"type": "string"}, "n_results": {"type": "integer", "minimum": 0}}}}}},
+    {"if": {"properties": {"event_type": {"const": "product_view"}}},
+     "then": {"properties": {"properties": {"required": ["product_id", "category", "price"], "properties": {"product_id": {"type": "string"}, "category": {"type": ["string", "null"]}, "price": {"type": "number", "minimum": 0}}}}}},
+    {"if": {"properties": {"event_type": {"enum": ["add_to_cart", "remove_from_cart"]}}},
+     "then": {"properties": {"properties": {"required": ["product_id", "quantity", "price"], "properties": {"product_id": {"type": "string"}, "quantity": {"type": "integer", "minimum": 1}, "price": {"type": "number", "minimum": 0}}}}}},
+    {"if": {"properties": {"event_type": {"const": "begin_checkout"}}},
+     "then": {"properties": {"properties": {"required": ["cart_value", "n_items"], "properties": {"cart_value": {"type": "number", "minimum": 0}, "n_items": {"type": "integer", "minimum": 1}}}}}},
+    {"if": {"properties": {"event_type": {"const": "add_payment_info"}}},
+     "then": {"properties": {"properties": {"required": ["payment_type"], "properties": {"payment_type": {"type": "string", "enum": ["credit_card", "boleto", "voucher", "debit_card"]}}}}}},
+    {"if": {"properties": {"event_type": {"const": "purchase"}}},
+     "then": {"properties": {"properties": {"required": ["order_id", "order_value", "n_items", "payment_type"], "properties": {"order_id": {"type": "string", "pattern": "^([0-9a-f]{32}|syn[0-9a-f]{29})$"}, "order_value": {"type": "number", "minimum": 0}, "n_items": {"type": "integer", "minimum": 1}, "payment_type": {"type": "string"}}}}}}
+  ]
+}
