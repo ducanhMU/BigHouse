@@ -101,8 +101,8 @@ Chi tiết bảng: [05-gold-theo-chu-de.md](05-gold-theo-chu-de.md).
 
 ## 7. ⚠️ Cần chốt
 
-1. **Số thị trường**: 4 (BR, UK, VN, US) hay ít hơn.
-2. **Danh mục Amazon dùng làm catalog VN/US** (gợi ý 3 danh mục, tổng ~1–3 triệu review): [06 §3](06-nguon-du-lieu.md).
+1. ~~Số thị trường~~ — **đã chốt 05/12: giữ 4 thị trường** (BR, UK, VN, US).
+2. ~~Danh mục Amazon~~ — **đã chốt: giữ đủ 33 danh mục, lấy mẫu theo sản phẩm** (~5 triệu review), [06 §3](06-nguon-du-lieu.md).
 3. **Quy ước thời gian**: lưu UTC + ngày theo giờ địa phương thị trường ([00 §4](00-quy-uoc-chung.md#4-thời-gian)).
 4. **Chủ sở hữu** từng chủ đề gold và generator.
 5. **`shop` DB của generator**: DB riêng `src-shop-db` (khuyến nghị) trong PostgreSQL chung giai đoạn này; cần role ghi.

@@ -15,7 +15,7 @@ Chỉ lấy loại dữ liệu **có giá trị khai thác**: text khách hàng 
 
 ### 1.1 Lấy gì
 
-Bộ gốc rất lớn (hơn 500 triệu review, 33 danh mục). Chỉ lấy **2–3 danh mục** hợp với một sàn bán lẻ, tổng khoảng 1–3 triệu review (⚠️ chốt danh mục, [06](06-nguon-du-lieu.md#3-amazon-reviews-2023--chọn-danh-mục)). Script tải chỉ lấy các file của danh mục đã chọn và thả vào `landing/amazon/{reviews,meta}/<danh mục>/part-*.jsonl.gz`.
+Bộ gốc hơn 570 triệu review, 33 danh mục, cỡ vài trăm GB. Giữ **đủ 33 danh mục nhưng lấy mẫu theo sản phẩm** (~5 triệu review, 200–300 nghìn sản phẩm), cách lấy ở [06 §3](06-nguon-du-lieu.md#3-amazon-reviews-2023--giữ-đủ-33-danh-mục-lấy-mẫu). Script đọc luồng, lọc rồi thả vào `landing/amazon/{reviews,meta}/<danh mục>/part-*.jsonl.gz`.
 
 Review (mỗi dòng): `rating`, `title`, `text`, `asin`, `parent_asin`, `user_id`, `timestamp` (ms), `helpful_vote`, `verified_purchase`, `images` (bỏ qua).
 
@@ -89,8 +89,8 @@ R-REV-01…04, R-TKT-01…03, R-META-01…03, xem [04](04-chat-luong-du-lieu.md#
 
 | Dữ liệu | Quy mô |
 |---|---|
-| Amazon reviews (2–3 danh mục) | 1–3 triệu dòng, vài trăm MB nén |
-| Amazon metadata | 100–300 nghìn sản phẩm |
+| Amazon reviews (33 danh mục, lấy mẫu) | ~5 triệu dòng, ~2 GB nén |
+| Amazon metadata | 200–300 nghìn sản phẩm |
 | Bitext | ~27 nghìn dòng |
 | Ticket sinh (live) | vài trăm/ngày |
 | Review Olist có bình luận | ~40 nghìn |
