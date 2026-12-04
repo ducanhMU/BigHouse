@@ -1,97 +1,108 @@
-# Data design — Lakehouse thương mại điện tử
+# Data design — Lakehouse thương mại điện tử đa thị trường
 
 > Bản thiết kế dữ liệu chung của cả nhóm. Mục tiêu: **chốt bài toán và các luồng dữ liệu trước**, hệ thống triển khai sau chỉ việc làm theo.
 > Phụ trách: thu_hien, luu_ly (luồng, silver, gold) · duc_anh (nguồn → bronze) · xuan_kien (phục vụ).
-> Trạng thái: **bản đề xuất 04/12/2026**. Các mục ⚠️ cần chốt trong buổi họp (xem cuối trang).
+> Trạng thái: **bản đề xuất 04/12/2026, phiên bản 2**. Các mục ⚠️ cần chốt (xem cuối trang).
 
-## 1. Bài toán
+## 1. Câu chuyện dữ liệu
 
-**Miền:** sàn thương mại điện tử nhiều người bán (marketplace), dữ liệu gốc là bộ Olist (Brazil, 2016–2018, khoảng 99 nghìn đơn).
+**GlobalMart** — một sàn thương mại điện tử giả định, lớn lên bằng cách mua lại công ty khác. Mỗi thị trường chạy một hệ thống riêng, schema, tiền tệ, múi giờ, ngôn ngữ khác nhau. Lakehouse phải gom chúng về **một mô hình chung** để trả lời câu hỏi cho cả tập đoàn.
 
-**Câu hỏi nghiệp vụ lakehouse phải trả lời được:**
+| Thị trường | Hệ thống nguồn | Dữ liệu lấy từ | Khác biệt phải xử lý |
+|---|---|---|---|
+| 🇧🇷 Brazil | Sàn marketplace (mua lại) | **Olist** — đơn thật 2016–2018 | BRL, tiếng Bồ Đào Nha, 8 trạng thái đơn, trả góp |
+| 🇬🇧 Anh | Cửa hàng quà tặng online (mua lại) | **UCI Online Retail II** — hoá đơn thật 2009–2011 | GBP, schema dạng hoá đơn, đơn huỷ là hoá đơn âm, mã hàng "phí" lẫn với sản phẩm, khách thiếu mã |
+| 🇻🇳 Việt Nam, 🇺🇸 Mỹ | Nền tảng mới tự xây (`shop`) | **Generator** sinh đơn, catalog lấy từ **Amazon Reviews 2023 metadata** | VND/USD, COD/ví điện tử/thẻ, mùa vụ riêng, chạy **live** (dữ liệu mới liên tục) |
 
-| Nhóm câu hỏi | Ví dụ | Cần dữ liệu từ luồng |
-|---|---|---|
-| Bán hàng | Doanh thu theo ngày/tháng/bang? Giá trị đơn trung bình? Hình thức thanh toán nào phổ biến? | Batch |
-| Hành vi & phễu | Bao nhiêu phiên xem dẫn tới mua? Rớt nhiều nhất ở bước nào? Kênh/thiết bị nào chuyển đổi tốt? | Streaming + batch |
-| Sản phẩm | Danh mục nào được xem nhiều mà ít mua? Sản phẩm nào bị đánh giá thấp? | Cả ba luồng |
-| Giao hàng & người bán | Bang nào giao trễ nhất? Người bán nào hay trễ hạn? | Batch |
-| Trải nghiệm khách | Giao trễ có làm tăng khiếu nại và review xấu không? Khách phàn nàn về chủ đề gì? | Cả ba luồng |
-| Chất lượng dữ liệu | Bao nhiêu dòng bị loại/gắn cờ, vì lỗi gì, ở luồng nào? | Cả ba luồng |
+Hành vi người dùng (clickstream) **sinh có kiểm soát cho cả 4 thị trường**. Review và ticket chăm sóc khách là **text tiếng Anh** (trừ review gốc tiếng Bồ Đào Nha của Olist), đủ lớn để huấn luyện Spark ML.
 
-## 2. Ba luồng, một bức tranh
+Phạm vi: **dữ liệu batch, streaming và text/bán cấu trúc có giá trị khai thác**. Không lưu ảnh (chỉ giữ URL ảnh có sẵn trong metadata).
 
-Ba luồng đáp ứng tiêu chí **đa dạng dữ liệu** (có cấu trúc / bán cấu trúc / phi cấu trúc) nhưng **cùng một miền và cùng bộ khoá**: `order_id`, `customer_unique_id`, `product_id`, `seller_id`, `zip_code_prefix`. Nhờ vậy ở gold mọi luồng join được với nhau.
+## 2. Ba nhóm dữ liệu
 
-| # | Luồng | Loại dữ liệu | Nguồn | Vào bronze bằng | Tài liệu |
-|---|---|---|---|---|---|
-| 1 | **Batch giao dịch** | Có cấu trúc (bảng quan hệ) | `src-olist-db` (PostgreSQL, schema `olist`, 9 bảng) | NiFi chạy SQL theo lịch (FULL / INCREMENTAL) | [01-luong-batch-olist.md](01-luong-batch-olist.md) |
-| 2 | **Streaming hành vi** | Bán cấu trúc (sự kiện JSON) | Bộ sinh dữ liệu (generator) → Kafka: clickstream + trạng thái đơn | NiFi đọc Kafka | [02-luong-streaming-hanh-vi.md](02-luong-streaming-hanh-vi.md) |
-| 3 | **Tài liệu** | Phi cấu trúc (email hỗ trợ) + bán cấu trúc (JSON catalog lồng nhau) | Generator ghi file vào bucket `landing` | NiFi đọc object storage | [03-luong-tai-lieu.md](03-luong-tai-lieu.md) |
+| Nhóm | Nguồn | Cách vào bronze (NiFi) | Tài liệu |
+|---|---|---|---|
+| **Batch có cấu trúc** | Olist (DB), UCI Online Retail II (file CSV theo tháng), `shop` OLTP do generator ghi (DB), tỷ giá ECB (API) | SQL theo lịch · đọc file · gọi API | [01-luong-batch.md](01-luong-batch.md) |
+| **Streaming** | Generator: sự kiện theo schema GA4 (4 thị trường) + trạng thái đơn `shop`; tuỳ chọn phát lại REES46 | Kafka | [02-luong-streaming.md](02-luong-streaming.md) |
+| **Text, bán cấu trúc** | Amazon Reviews 2023 (review + metadata sản phẩm, JSONL), review Olist (PT), Bitext (ticket CSKH có nhãn intent), từ khoá tìm kiếm trong sự kiện | Đọc file JSONL · DB | [03-luong-text-ban-cau-truc.md](03-luong-text-ban-cau-truc.md) |
 
-Điểm then chốt để ba luồng hài hoà: **generator đóng vai "ứng dụng sàn"**. Mỗi đơn hàng mới nó tạo thì đồng thời:
-- ghi đơn vào `src-olist-db` (luồng 1 thấy đơn mới qua INCREMENTAL);
-- phát sự kiện clickstream và trạng thái đơn vào Kafka (luồng 2);
-- với một số đơn có vấn đề, sinh email khiếu nại vào `landing` (luồng 3).
-
-Cùng một đơn xuất hiện ở cả ba luồng, khoá giống nhau, thời gian khớp nhau. Bộ Olist tĩnh vì thế có thêm dữ liệu mới.
+Bốn kiểu nạp (DB, file, API, Kafka) đều qua NiFi → bronze. Chi tiết từng nguồn, link tải, dung lượng: [06-nguon-du-lieu.md](06-nguon-du-lieu.md).
 
 ```mermaid
 flowchart LR
   subgraph SRC[Nguồn]
-    DB[(src-olist-db<br/>olist.*)]
-    GEN[Generator<br/>ứng dụng sàn]
-    K[[Kafka<br/>web.tracking.events<br/>oms.ecom.order_status]]
-    L[/landing bucket<br/>support/ · catalog//]
+    O[(Olist DB<br/>BR)]
+    U[/UCI CSV<br/>UK/]
+    S[(shop DB<br/>VN, US)]
+    FX[ECB API<br/>tỷ giá]
+    G[Generator]
+    K[[Kafka<br/>web.ga4.events<br/>shop.oms.order_status]]
+    T[/landing: Amazon reviews + metadata,<br/>Bitext tickets/]
   end
-  GEN -- ghi đơn mới --> DB
-  GEN -- sự kiện --> K
-  GEN -- email, JSON --> L
-  DB -- NiFi SQL --> B1[bronze.olist__*]
-  K -- NiFi Kafka --> B2[bronze.web__events<br/>bronze.oms__order_status]
-  L -- NiFi S3 --> B3[bronze.support__emails<br/>bronze.catalog__products]
-  B1 & B2 & B3 -- Spark --> S[silver.ecom__*<br/>+ ecom__rejected]
-  S -- dbt / Trino --> G[gold.ecom__*]
-  G --> SS[Superset]
-  G --> CB[Chatbot<br/>serving_user]
-  S & G -.metadata, lineage.-> OM[OpenMetadata]
+  G -- đơn live --> S
+  G -- sự kiện --> K
+  G -- ticket gắn đơn --> T
+  O & U & S & FX & K & T -- NiFi --> B[bronze<br/>1 bảng / nguồn]
+  B -- Spark: làm sạch, hợp nhất,<br/>quy đổi, sessionize, NLP --> SV[silver.ecom__*<br/>mô hình chung]
+  SV -- dbt/Trino + Spark ML --> GD[gold theo chủ đề]
+  GD --> SS[Superset]
+  GD --> CB[Chatbot]
+  GD -- embedding --> PV[(pgvector<br/>serving)]
+  PV --> CB
 ```
 
-## 3. Vai trò từng tầng (áp dụng cho mọi luồng)
+## 3. Vai trò từng tầng
 
-| Tầng | Trả lời câu hỏi | Ai ghi | Công cụ | Nguyên tắc |
-|---|---|---|---|---|
-| **Bronze** | "Nguồn đã gửi gì, lúc nào?" | NiFi | NiFi → Iceberg | Giữ nguyên dữ liệu nguồn, không làm sạch, được phép trùng. Thêm cột kỹ thuật. Một bảng / một bảng nguồn hoặc topic hoặc loại file |
-| **Silver** | "Sự thật đã làm sạch về từng thực thể" | Airflow (`etl`) | Spark | Làm sạch, ép kiểu, khử trùng, chuẩn hoá tên + thời gian + khoá; gắn cờ chất lượng `dq_flags`; dòng hỏng vào `silver.ecom__rejected`. **Chưa tổng hợp**, mỗi bảng một thực thể |
-| **Gold** | "Con số nghiệp vụ" | Airflow (`etl`) | dbt trên Trino | Join và tổng hợp theo grain rõ ràng; chỉ số định nghĩa một lần; có test dbt. **Là tầng duy nhất chatbot đọc được** (`serving_user` chỉ có quyền `SELECT` trên `gold`) |
+| Tầng | Trả lời | Công cụ | Nguyên tắc |
+|---|---|---|---|
+| **Bronze** | "Nguồn gửi gì, lúc nào?" | NiFi → Iceberg | **Một bảng / một nguồn**, giữ nguyên dữ liệu và schema nguồn, không làm sạch, cộng cột kỹ thuật |
+| **Silver** | "Sự thật sạch về từng thực thể, cho cả tập đoàn" | Spark | Làm sạch theo rule, **hợp nhất nhiều nguồn về một mô hình chung** (`market`, `source_system`, khoá có tiền tố nguồn), quy đổi tiền, chuẩn hoá thời gian và danh mục, sessionize, NLP. Chưa tổng hợp |
+| **Gold** | "Con số và dữ liệu cho từng chủ đề nghiệp vụ / ML" | dbt (Trino) + Spark ML | **Tổ chức theo chủ đề** (§4), mỗi chủ đề có người dùng và câu hỏi rõ. Chỉ tổng hợp từ silver. Chatbot chỉ đọc gold |
 
-## 4. Mục lục
+Spark làm gì ở silver (đây là phần "xử lý thật" của project): xem bảng ở [00 §8](00-quy-uoc-chung.md#8-spark-làm-gì-ở-silver).
+
+## 4. Gold theo chủ đề
+
+| Chủ đề | Tiền tố bảng | Trả lời câu hỏi | Người dùng chính |
+|---|---|---|---|
+| **Bán hàng** | `gold.sales__*` | Doanh thu, số đơn, AOV theo thị trường/ngày/danh mục (USD + tiền địa phương) | quản lý, chatbot |
+| **Hành trình khách hàng** | `gold.journey__*` | Khách đi qua những điểm chạm nào: phiên → đơn → giao → review → ticket; customer 360; RFM | CSKH, marketing, chatbot |
+| **Phễu chuyển đổi** | `gold.funnel__*` | Xem → giỏ → thanh toán → mua theo kênh/thiết bị/sản phẩm; từ khoá tìm kiếm không ra kết quả | marketing, DA |
+| **Cảm xúc khách hàng** | `gold.cx__*` | Review/ticket tích cực hay tiêu cực, phàn nàn về khía cạnh nào, intent ticket, liên hệ với giao trễ | CSKH, BA |
+| **Vận hành** | `gold.ops__*` | Giao hàng, trễ hạn, trả hàng, người bán | vận hành |
+| **Gợi ý sản phẩm** | `gold.reco__*` | Ma trận tương tác, top-N gợi ý (ALS), sản phẩm tương tự | chatbot, DS |
+| **Tìm kiếm sản phẩm** | `gold.search__*` | Tài liệu sản phẩm để nhúng vector → tìm kiếm ngữ nghĩa cho chatbot (RAG) | chatbot |
+| **Dữ liệu cho ML** | `gold.ml__*` | Bộ huấn luyện/đặc trưng: cảm xúc review, intent ticket, khả năng mua của phiên | DS |
+| **Chất lượng dữ liệu** | `gold.dq__*` | Dòng bị chặn/sửa/cảnh báo theo nguồn, rule; lỗi chèn ↔ lỗi bắt | quản trị, nhóm data |
+
+Chi tiết bảng: [05-gold-theo-chu-de.md](05-gold-theo-chu-de.md).
+
+## 5. Mục lục
 
 | File | Nội dung |
 |---|---|
-| [00-quy-uoc-chung.md](00-quy-uoc-chung.md) | Đặt tên, cột kỹ thuật, khoá dùng chung, quy ước thời gian/tiền, cách ghi, partition |
-| [01-luong-batch-olist.md](01-luong-batch-olist.md) | Luồng 1: nguồn Olist → bronze → silver (từ bản PDF của nhóm, đã rà soát) |
-| [02-luong-streaming-hanh-vi.md](02-luong-streaming-hanh-vi.md) | Luồng 2: generator, schema sự kiện, kịch bản kiểm soát, EDA, bronze → silver |
-| [03-luong-tai-lieu.md](03-luong-tai-lieu.md) | Luồng 3: email hỗ trợ (phi cấu trúc), catalog JSON (bán cấu trúc), text review |
-| [04-chat-luong-du-lieu.md](04-chat-luong-du-lieu.md) | Danh mục rule R-\*, PR-\*, bảng cách ly, `dq_flags`, đối chiếu "đã chèn lỗi ↔ đã bắt được" |
-| [05-gold-va-phuc-vu.md](05-gold-va-phuc-vu.md) | Các bảng gold, dashboard Superset, câu hỏi chatbot, glossary OpenMetadata |
-| [schemas/](schemas/) | JSON Schema của message Kafka (hợp đồng producer ↔ ingestion) |
+| [00-quy-uoc-chung.md](00-quy-uoc-chung.md) | Đặt tên, khoá, thị trường, thời gian, tiền tệ, danh mục chung, cột kỹ thuật, cách ghi, Spark ở silver |
+| [01-luong-batch.md](01-luong-batch.md) | Olist, UCI Online Retail II, `shop` OLTP, tỷ giá → bronze → silver |
+| [02-luong-streaming.md](02-luong-streaming.md) | Generator đa thị trường, schema GA4, kịch bản chèn lỗi, sessionize |
+| [03-luong-text-ban-cau-truc.md](03-luong-text-ban-cau-truc.md) | Review (EN/PT), metadata sản phẩm JSON, ticket Bitext, từ khoá tìm kiếm, NLP + Spark ML |
+| [04-chat-luong-du-lieu.md](04-chat-luong-du-lieu.md) | Rule P1/P2/P3 theo nguồn, priority rule, cách ly, đối chiếu chèn ↔ bắt |
+| [05-gold-theo-chu-de.md](05-gold-theo-chu-de.md) | Bảng gold từng chủ đề, dashboard, câu hỏi chatbot, OpenMetadata |
+| [06-nguon-du-lieu.md](06-nguon-du-lieu.md) | Danh mục nguồn: link, dung lượng, cách lấy, phạm vi dùng |
+| [schemas/](schemas/) | JSON Schema message Kafka |
 
-## 5. Lộ trình theo pha
+## 6. Lộ trình
 
-| Pha | Phạm vi | Đầu ra để demo |
+| Pha | Phạm vi | Đầu ra |
 |---|---|---|
-| **P0 — demo 04/12** | Luồng 1: `orders`, `order_items` → silver → `gold.ecom__orders_wide`, `gold.ecom__daily_sales` | Dashboard doanh thu theo ngày; chatbot hỏi doanh thu |
-| **P1** | Luồng 1 đủ 9 bảng + luồng 2 chế độ *replay* (một tháng lịch sử, gợi ý 11/2017 có Black Friday) | Phễu chuyển đổi, hiệu quả sản phẩm, customer 360 |
-| **P2** | Luồng 2 chế độ *live* (ghi đơn mới vào DB) + luồng 3 email hỗ trợ + text review | CX dashboard, đối soát ba luồng, DQ dashboard |
-| **P3** | Catalog JSON (tên sản phẩm), mở rộng kịch bản lỗi, tối ưu lịch chạy | Chatbot trả lời theo tên sản phẩm |
+| **P0 — demo** | Olist `orders`, `order_items` → silver → `gold.sales__orders_wide`, `gold.sales__daily` | Dashboard doanh thu BR, chatbot hỏi doanh thu |
+| **P1 — đủ batch + streaming** | Olist đủ 9 bảng, UCI, tỷ giá; generator replay BR (11/2017) + UK (11/2010), GA4 events → sessions | Bán hàng đa thị trường (USD), phễu, hành trình khách |
+| **P2 — text + live** | Amazon reviews/metadata, Bitext; generator live VN/US ghi `shop` DB; Spark ML cảm xúc + intent | Cảm xúc khách hàng, tìm kiếm ngữ nghĩa, ML datasets |
+| **P3 — mở rộng** | ALS gợi ý, dự đoán phiên mua, REES46 phát lại để thử tải | Gợi ý trong chatbot, báo cáo hiệu năng |
 
-## 6. ⚠️ Cần chốt trong buổi họp
+## 7. ⚠️ Cần chốt
 
-1. **Quy ước thời gian**: thời gian nghiệp vụ lưu theo giờ Brazil (`America/Sao_Paulo`, không múi giờ), cột kỹ thuật theo UTC ([00 §4](00-quy-uoc-chung.md#4-thời-gian)).
-2. **Generator ghi vào `src-olist-db`** ở chế độ *live*: cần role `olist_app` có quyền ghi schema `olist` (duc_anh tạo).
-3. **Phạm vi replay cho demo**: một tháng (gợi ý 11/2017) hay toàn bộ 2017–2018 (≈ 30–60 triệu sự kiện, nặng cho server dùng chung).
-4. **Phân tích text** (sentiment, phân loại khiếu nại): luật từ khoá (nhẹ, chạy ngay) hay gọi LLM (đẹp hơn, tốn chi phí và cần khoá API).
-5. **Bảng FULL ở bronze**: ghi đè theo hợp đồng QĐ-003 (khuyến nghị), không phải "ghi nối thêm" như bản PDF ([01 §6](01-luong-batch-olist.md#6-rà-soát-bản-pdf)).
-6. **`src-olist-db` nằm chung PostgreSQL của lakehouse**: tạm chấp nhận cho demo; P2 tách ra container riêng trong `data_flow/sources/compose.yml`.
-7. **Chủ sở hữu** từng bảng silver/gold và generator (mỗi bảng một người ghi).
+1. **Số thị trường**: 4 (BR, UK, VN, US) hay ít hơn.
+2. **Danh mục Amazon dùng làm catalog VN/US** (gợi ý 3 danh mục, tổng ~1–3 triệu review): [06 §3](06-nguon-du-lieu.md).
+3. **Quy ước thời gian**: lưu UTC + ngày theo giờ địa phương thị trường ([00 §4](00-quy-uoc-chung.md#4-thời-gian)).
+4. **Chủ sở hữu** từng chủ đề gold và generator.
+5. **`shop` DB của generator**: DB riêng `src-shop-db` (khuyến nghị) trong PostgreSQL chung giai đoạn này; cần role ghi.

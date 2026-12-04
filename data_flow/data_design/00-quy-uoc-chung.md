@@ -1,113 +1,115 @@
-# 00 — Quy ước chung cho mọi luồng
+# 00 — Quy ước chung
 
-Mọi bảng, topic, file thuộc lakehouse đều theo trang này. Luồng nào cần ngoại lệ thì ghi rõ trong file của luồng đó.
+Mọi bảng, topic, file thuộc lakehouse theo trang này. Ngoại lệ ghi trong file của luồng.
 
 ## 1. Đặt tên
 
 | Đối tượng | Mẫu | Ví dụ |
 |---|---|---|
-| Topic Kafka | `<hệ thống nguồn>.<schema>.<thực thể>` (theo `data_flow/ingestion/kafka_topics.yaml`) | `web.tracking.events`, `oms.ecom.order_status` |
-| File trong `landing` | `landing/<nguồn>/<loại>/dt=YYYY-MM-DD/<id>.<đuôi>` | `landing/support/emails/dt=2017-11-27/<message-id>.eml` |
-| Bảng bronze | `bronze.<nguồn>__<bảng nguồn>` (QĐ-003) | `bronze.olist__orders`, `bronze.web__events`, `bronze.support__emails` |
-| Bảng silver | `silver.ecom__<thực thể>` — theo **miền**, không theo nguồn | `silver.ecom__orders`, `silver.ecom__sessions` |
-| Bảng gold | `gold.ecom__<chủ đề>` | `gold.ecom__orders_wide`, `gold.ecom__funnel_daily` |
-| Cột | `snake_case`; thời điểm đuôi `_ts`, ngày đuôi `_date`, tháng `_month`; cờ đúng/sai tiền tố `is_` / `has_`; số đếm tiền tố `n_` | `purchase_ts`, `purchase_date`, `is_late`, `n_items` |
+| Topic Kafka | `<hệ thống>.<schema>.<thực thể>` | `web.ga4.events`, `shop.oms.order_status` |
+| File trong `landing` | `landing/<nguồn>/<loại>/dt=YYYY-MM-DD/<tên>` | `landing/uci_retail/invoices/dt=2010-11-01/part-0.csv` |
+| Bảng bronze | `bronze.<nguồn>__<bảng nguồn>` (QĐ-003) | `bronze.olist__orders`, `bronze.uci_retail__invoices`, `bronze.web__ga4_events` |
+| Bảng silver | `silver.ecom__<thực thể>` — mô hình chung, **không theo nguồn** | `silver.ecom__orders` (đơn của cả 4 thị trường) |
+| Bảng gold | `gold.<chủ đề>__<bảng>` | `gold.sales__daily`, `gold.funnel__product`, `gold.cx__review_sentiment` |
+| Cột | `snake_case`; thời điểm `_ts`, ngày `_date`, cờ `is_`/`has_`, số đếm `n_`, tiền có hậu tố đơn vị `_local` / `_usd` | `purchase_ts`, `purchase_date_local`, `order_value_usd` |
 
-Bronze giữ **nguyên tên cột nguồn**, kể cả lỗi chính tả của Olist (`product_name_lenght`). Silver mới đổi tên.
+Gold dùng **một schema `gold`** và tiền tố chủ đề (không tách schema theo chủ đề), để quyền `serving_user` (SELECT trên `gold`) và OpenMetadata đơn giản. Bronze giữ **nguyên tên cột nguồn**; silver mới đổi tên.
 
-## 2. Cột kỹ thuật
+## 2. Thị trường và hệ thống nguồn
 
-**Mọi bảng bronze** (hợp đồng QĐ-003):
+| `market` | `source_system` | Tiền | Múi giờ | Ngôn ngữ text |
+|---|---|---|---|---|
+| `BR` | `olist` | BRL | `America/Sao_Paulo` | pt |
+| `UK` | `uci_retail` | GBP | `Europe/London` | en |
+| `VN` | `shop` | VND | `Asia/Ho_Chi_Minh` | en (review, ticket); vi (từ khoá tìm kiếm) |
+| `US` | `shop` | USD | `America/New_York` | en |
 
-| Cột | Kiểu Iceberg | Ý nghĩa |
+Danh sách này là bảng tham chiếu `silver.ecom__markets` (nạp từ file seed trong repo).
+
+## 3. Khoá
+
+Ba nguồn có thể trùng mã (ví dụ hai hệ thống cùng có khách "12345"), nên **khoá silver/gold luôn có tiền tố nguồn**:
+
+| Khoá | Dạng | Ví dụ |
 |---|---|---|
-| `_ingest_ts` | `timestamptz` (UTC) | Lúc NiFi ghi dòng |
-| `_source` | `string` | Nguồn gốc dòng: `pg:src-olist-db/olist.orders`, `kafka:web.tracking.events`, `s3:landing/support/emails` |
-| `_batch_id` | `string` | Mã lần nạp: `<bảng>-<yyyyMMddHHmmss>-<8 ký tự ngẫu nhiên>`, sắp theo thời gian |
-| `_op` | `string` | `I` (nạp thường, streaming, file), `U`/`D` (CDC — chưa dùng) |
-| `_op_ts` | `timestamptz` | Thời điểm commit ở nguồn (CDC); để NULL với nạp thường |
+| `order_key` | `<source_system>:<mã đơn nguồn>` | `olist:e481f51cbdc54678b7cc49136f2d6af7`, `uci_retail:536365`, `shop:VN-2026-000123` |
+| `customer_key` | `<source_system>:<mã khách nguồn>` | Olist dùng `customer_unique_id` (người mua thật), **không** dùng `customer_id` |
+| `product_key` | `<source_system>:<mã sản phẩm nguồn>` | `olist:4244…`, `uci_retail:85123A`, `amazon:B07XYZ1234` (sản phẩm `shop` dùng mã ASIN của Amazon) |
+| `seller_key`, `review_key`, `ticket_key`, `session_id`, `event_id` | tương tự | |
 
-Thêm theo loại nguồn:
-
-| Nguồn | Cột thêm |
-|---|---|
-| Kafka | `_kafka_topic`, `_kafka_partition`, `_kafka_offset`, `_kafka_ts` (timestamp do Kafka gán), `_raw` (nguyên văn message) |
-| File | `_file_path`, `_file_size`, `_file_modified_ts` |
-
-**Mọi bảng silver**: giữ `_ingest_ts`, `_source`, `_batch_id` của dòng bronze được chọn, thêm:
-
-| Cột | Kiểu | Ý nghĩa |
-|---|---|---|
-| `dq_flags` | `array<string>` | Mã rule P2 (đã sửa) và P3 (cảnh báo) dòng này dính. Mảng rỗng = sạch ([04](04-chat-luong-du-lieu.md)) |
-| `_silver_ts` | `timestamptz` | Lúc job silver ghi dòng |
-
-**Gold** không mang cột kỹ thuật của từng dòng; mỗi bảng có `_gold_ts` (lúc dbt build).
-
-## 3. Khoá dùng chung (conformed keys)
-
-Đây là thứ làm ba luồng "nói cùng một ngôn ngữ". Generator, job silver và model gold **bắt buộc** dùng đúng các khoá này.
-
-| Khoá | Nghĩa | Lưu ý |
-|---|---|---|
-| `order_id` | Mã đơn (32 ký tự hex của Olist) | Đơn do generator tạo: `syn` + 29 ký tự hex — cùng độ dài, phân biệt được |
-| `customer_id` | Mã khách **theo từng đơn** (Olist cấp mới mỗi đơn) | **Không dùng để đếm khách** |
-| `customer_unique_id` | Mã **người mua thật** | Đếm khách, customer 360, gắn với phiên đăng nhập |
-| `anonymous_id` | Mã trình duyệt/thiết bị của người chưa đăng nhập | Chỉ có ở luồng 2. Một người có thể có nhiều `anonymous_id` |
-| `product_id`, `seller_id` | Mã sản phẩm, người bán | Generator chỉ lấy từ danh mục có sẵn (trừ kịch bản lỗi cố ý) |
-| `zip_code_prefix` | 5 chữ số đầu mã bưu chính Brazil | Luôn là **chuỗi 5 ký tự**, đệm 0 bên trái (`01310`), không bao giờ là số |
-| `product_category` | Tên danh mục tiếng Bồ Đào Nha (khoá) | Tên tiếng Anh là thuộc tính, lấy qua bảng dịch |
-
-Dữ liệu sinh thêm (không có trong Olist gốc) luôn có `is_synthetic = true` ở silver và gold, để phân tích được riêng dữ liệu thật.
+Silver giữ thêm mã gốc (`source_order_id`, …) để truy ngược. Dữ liệu sinh có `is_synthetic = true`.
 
 ## 4. Thời gian
 
-⚠️ Cần chốt. Đề xuất:
-
-| Loại | Quy ước | Lý do |
+| Loại | Lưu ở silver | Lý do |
 |---|---|---|
-| **Thời gian nghiệp vụ** (lúc đặt, lúc giao, lúc xem trang…) | `timestamp` **không múi giờ**, theo giờ Brazil `America/Sao_Paulo` | Olist gốc đã là giờ địa phương không kèm múi giờ; tổng hợp "theo ngày" phải theo ngày của khách |
-| Sự kiện Kafka | Producer gửi ISO-8601 **có** offset (`2017-11-24T21:15:03.120-02:00`); silver đổi về giờ Brazil không múi giờ | Không mơ hồ khi truyền, thống nhất khi lưu |
-| **Thời gian kỹ thuật** (`_ingest_ts`, `_silver_ts`, `sent_ts`) | `timestamptz` UTC | Đo độ trễ, đối soát hệ thống |
+| Thời điểm nghiệp vụ (`purchase_ts`, `event_ts`…) | `timestamptz`, **UTC** | So sánh được giữa thị trường |
+| Ngày nghiệp vụ (`purchase_date_local`, `event_date_local`) | `date` theo **múi giờ của thị trường** | Báo cáo "theo ngày" đúng ngày của khách nước đó |
+| Thời gian kỹ thuật (`_ingest_ts`, `_silver_ts`) | `timestamptz` UTC | Đo độ trễ, đối soát |
 
-Ba mốc thời gian của sự kiện streaming:
-- `event_ts`: lúc sự kiện **xảy ra** theo đồng hồ mô phỏng (có thể là năm 2017). Dùng cho mọi phân tích nghiệp vụ.
-- `sent_sim_ts`: lúc generator **gửi** theo đồng hồ mô phỏng. `sent_sim_ts − event_ts` lớn là sự kiện đến trễ.
-- `sent_ts`: lúc generator **gửi** theo đồng hồ thật (UTC). Dùng đo độ trễ pipeline (`_ingest_ts − sent_ts`).
+Nguồn không kèm múi giờ (Olist, UCI) được hiểu là giờ địa phương của thị trường rồi đổi sang UTC ở silver. Sự kiện Kafka gửi ISO-8601 có offset.
 
-## 5. Tiền, số, chuỗi
+Các thị trường có **khoảng thời gian khác nhau** (BR 2016–2018, UK 2009–2011, VN/US hiện tại). Không dịch năm cho khớp nhau; dashboard so sánh thị trường theo chỉ số tương đối (tăng trưởng, tỷ lệ) hoặc lọc từng thị trường.
 
-| Loại | Quy ước |
+## 5. Tiền tệ
+
+- Silver giữ **tiền địa phương** (`*_local`, `decimal(14,2)`; VND không có số lẻ nhưng vẫn để chung kiểu) và **USD** (`*_usd`, `decimal(14,2)`).
+- Quy đổi bằng **tỷ giá ngày giao dịch** từ `silver.ecom__fx_rates` (ECB, cuối tuần/ngày lễ lấy ngày làm việc gần nhất trước đó). Lưu luôn `fx_rate_to_usd` đã dùng trên dòng.
+- Gold báo cáo toàn cầu bằng USD; báo cáo từng thị trường dùng cả hai.
+
+## 6. Danh mục sản phẩm chung
+
+Mỗi nguồn một cách phân loại (Olist: 71 danh mục tiếng Bồ Đào Nha; UCI: không có danh mục, chỉ có mô tả; Amazon: cây danh mục nhiều cấp). Silver ánh xạ tất cả về **danh mục chung 2 cấp** (`category_l1`, `category_l2`, khoảng 15–25 nhóm cấp 1), qua bảng `silver.ecom__category_map`:
+
+| Cột | Ý nghĩa |
 |---|---|
-| Tiền | `decimal(12,2)`, đơn vị **BRL** (không quy đổi). Tổng ở gold `decimal(14,2)` |
-| Tỷ lệ | `double`, giá trị 0–1 (không nhân 100) |
-| Chuỗi | Silver: `trim`, chuỗi rỗng → NULL (R-ALL-04) |
-| Thành phố | Silver: chữ thường, bỏ dấu (`sao paulo`) |
-| Bang | Silver: 2 chữ cái viết hoa, thuộc 27 bang Brazil |
-| Giá trị liệt kê (`status`, `event_type`, `payment_type`…) | Chữ thường, `snake_case`; danh sách hợp lệ ghi trong file luồng và kiểm bằng test `accepted_values` ở gold |
+| `source_system`, `source_category` | Danh mục gốc |
+| `category_l1`, `category_l2` | Danh mục chung |
+| `mapping_method` | `manual` (file seed), `keyword` (luật từ khoá trên tên/mô tả), `model` (phân loại text) |
+| `mapping_confidence` | 0–1; `manual` = 1 |
 
-## 6. Cách ghi và partition
+UCI không có danh mục: gán bằng luật từ khoá trên `Description` (ví dụ `LIGHT`, `LANTERN` → Home › Lighting), phần không khớp là `unknown`.
+
+## 7. Cột kỹ thuật và cách ghi
+
+**Bronze** (hợp đồng QĐ-003): `_ingest_ts`, `_source`, `_batch_id`, `_op`, `_op_ts`; thêm `_kafka_topic`, `_kafka_partition`, `_kafka_offset`, `_kafka_ts`, `_raw` (Kafka) hoặc `_file_path`, `_file_size`, `_file_modified_ts` (file).
+
+**Silver**: giữ `_ingest_ts`, `_source`, `_batch_id` của dòng bronze được chọn; thêm `market`, `source_system`, `dq_flags` (`array<string>`, [04](04-chat-luong-du-lieu.md)), `_silver_ts`.
 
 | Tầng | Loại bảng | Cách ghi | Partition |
 |---|---|---|---|
-| Bronze | Nạp FULL (danh mục) | Ghi đè cả bảng trong một giao dịch | `day(_ingest_ts)` |
-| Bronze | INCREMENTAL, streaming, file | Chỉ append | `day(_ingest_ts)` |
-| Silver | Danh mục (customers, products…) | Overwrite cả bảng từ lô bronze mới nhất | không / nhỏ |
-| Silver | Giao dịch (orders, items…) | `MERGE` theo khoá chính, chọn bản theo PR-01 | `month(purchase_date)` |
-| Silver | Sự kiện | `MERGE` theo `event_id` | `day(event_date)` |
-| Gold | Bảng tổng hợp theo ngày/tháng | dbt `incremental` (`merge`) hoặc `table` nếu nhỏ | theo ngày/tháng nghiệp vụ |
+| Bronze | FULL (danh mục) | Ghi đè trong một giao dịch | `day(_ingest_ts)` |
+| Bronze | INCREMENTAL, Kafka, file | Append | `day(_ingest_ts)` |
+| Silver | Thực thể (customers, products…) | `MERGE` theo khoá | `market` |
+| Silver | Giao dịch, sự kiện | `MERGE` theo khoá | `market`, `month(purchase_date_local)` / `day(event_date_local)` |
+| Gold | Tổng hợp | dbt `incremental` (merge) hoặc `table` | theo ngày/tháng nghiệp vụ |
 
-**Đọc bronze theo mốc:** job silver nhớ `_batch_id` lớn nhất đã xử lý (lưu trong bảng `silver.ecom__job_state`, hoặc biến Airflow) và chỉ đọc các lô mới hơn. Chạy lại một lô bất kỳ phải cho cùng kết quả (idempotent).
+Job silver nhớ `_batch_id` lớn nhất đã xử lý cho mỗi bảng bronze, chỉ đọc lô mới; chạy lại cho cùng kết quả.
 
-## 7. Lịch chạy và tín hiệu
+## 8. Spark làm gì ở silver
 
-- NiFi ghi xong một bảng bronze → phát Airflow **Asset** `iceberg://lakehouse/bronze/<bảng>`.
-- DAG silver lên lịch theo Asset; DAG gold lên lịch theo Asset của silver (`iceberg://lakehouse/silver/<bảng>`). Không đoán giờ.
-- Tên DAG: `<miền>__<tầng>__<chủ đề>` (ví dụ `ecom__silver__orders`, `ecom__gold__sales`). Mỗi DAG một file.
+| Kỹ thuật | Ở đâu | Ghi chú |
+|---|---|---|
+| **Hợp nhất schema khác nhau** về mô hình chung | orders, order_items, customers, products từ Olist + UCI + shop | Mỗi nguồn một hàm ánh xạ → `unionByName` |
+| **Join theo mốc thời gian (as-of)** với tỷ giá | mọi bảng có tiền | Tỷ giá ngày gần nhất ≤ ngày giao dịch |
+| Đổi múi giờ theo thị trường | mọi cột thời gian | |
+| **Tách hoá đơn UCI**: huỷ (`C…`), mã phí (`POST`, `M`, `BANK CHARGES`…), khớp hoá đơn huỷ với hoá đơn gốc | `ecom__orders`, `ecom__returns` | Bài toán làm sạch dữ liệu thật |
+| **Explode/pivot dữ liệu lồng nhau** | GA4 `event_params`, `items`; Amazon `details`, `features`, `categories` | `explode`, `map_from_entries`, `from_json` |
+| **Sessionize** bằng window function, xử lý sự kiện đến trễ | `ecom__sessions` | khoảng nghỉ 30 phút, tính lại 3 ngày gần nhất |
+| Khử trùng, chọn bản ghi theo priority rule | mọi bảng | `row_number()` theo PR-xx |
+| Làm sạch text, phát hiện ngôn ngữ | reviews, tickets, từ khoá tìm kiếm | |
+| **Spark ML**: chấm cảm xúc, phân loại intent, phân loại danh mục | `ecom__reviews`, `ecom__support_tickets`, `ecom__category_map` | Mô hình huấn luyện từ `gold.ml__*`, áp lại vào silver ([03 §6](03-luong-text-ban-cau-truc.md#6-nlp-và-spark-ml)) |
+| Rule chất lượng + cách ly | mọi bảng | [04](04-chat-luong-du-lieu.md) |
 
-| Luồng | Độ tươi mục tiêu |
+## 9. Lịch chạy
+
+NiFi ghi xong bảng bronze → Airflow Asset `iceberg://lakehouse/bronze/<bảng>` → DAG silver → Asset silver → DAG gold. Tên DAG `ecom__<tầng>__<chủ đề>`, mỗi DAG một file.
+
+| Dữ liệu | Độ tươi |
 |---|---|
-| Batch danh mục | Hằng ngày |
-| Batch giao dịch | Hằng giờ (chế độ live), hằng ngày (dữ liệu gốc) |
-| Streaming → bronze | 1–5 phút |
-| Streaming → silver/gold | Hằng giờ (đủ cho dashboard; không làm real-time ở gold) |
-| Tài liệu | Hằng giờ |
+| Danh mục, tỷ giá | hằng ngày |
+| Đơn `shop` (live) | hằng giờ |
+| Olist, UCI (lịch sử) | nạp một lần + chạy lại khi cần; file UCI thả theo tháng để mô phỏng nạp định kỳ |
+| Kafka → bronze | 1–5 phút |
+| Silver/gold sự kiện | hằng giờ |
+| Mô hình ML | huấn luyện lại hằng tuần hoặc chạy tay |

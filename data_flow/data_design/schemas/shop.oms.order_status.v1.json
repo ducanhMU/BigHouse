@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lakehouse/shop.oms.order_status/v1",
+  "title": "shop.oms.order_status v1",
+  "description": "Đơn của nền tảng shop (VN, US) đổi trạng thái. Key Kafka = order_id. Xem data_flow/data_design/02-luong-streaming.md §3.2.",
+  "type": "object",
+  "required": ["event_id", "order_id", "market", "status", "event_ts", "sent_ts"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "order_id": {"type": "string", "pattern": "^(VN|US)-[0-9]{4}-[0-9]{6,}$"},
+    "market": {"type": "string", "enum": ["VN", "US"]},
+    "status": {"type": "string", "enum": ["pending", "paid", "shipped", "delivered", "canceled", "returned"]},
+    "previous_status": {"type": ["string", "null"], "enum": ["pending", "paid", "shipped", "delivered", "canceled", "returned", null]},
+    "event_ts": {"type": "string", "format": "date-time", "description": "ISO-8601 có offset"},
+    "sent_ts": {"type": "string", "format": "date-time", "description": "UTC"}
+  }
+}

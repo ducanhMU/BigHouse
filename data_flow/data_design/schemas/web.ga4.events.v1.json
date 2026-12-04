@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lakehouse/web.ga4.events/v1",
+  "title": "web.ga4.events v1",
+  "description": "Sự kiện hành vi theo bố cục export GA4. Key Kafka = user_pseudo_id. Xem data_flow/data_design/02-luong-streaming.md §3.1.",
+  "type": "object",
+  "required": ["event_id", "event_name", "event_timestamp", "event_ts", "sent_ts", "market", "user_pseudo_id", "event_params", "device", "geo", "traffic_source", "schema_version"],
+  "properties": {
+    "event_id": {"type": "string", "format": "uuid"},
+    "event_name": {
+      "type": "string",
+      "enum": ["session_start", "page_view", "login", "search", "view_item_list", "view_item", "add_to_cart", "remove_from_cart", "begin_checkout", "add_payment_info", "purchase"]
+    },
+    "event_timestamp": {"type": "integer", "description": "micro giây từ epoch (như GA4)"},
+    "event_ts": {"type": "string", "format": "date-time", "description": "ISO-8601 có offset theo múi giờ thị trường"},
+    "sent_ts": {"type": "string", "format": "date-time", "description": "Lúc gửi, đồng hồ thật, UTC"},
+    "sent_sim_ts": {"type": ["string", "null"], "format": "date-time", "description": "Lúc gửi theo đồng hồ mô phỏng (chế độ replay)"},
+    "market": {"type": "string", "enum": ["BR", "UK", "VN", "US"]},
+    "user_pseudo_id": {"type": "string"},
+    "user_id": {"type": ["string", "null"], "description": "customer_key khi đã đăng nhập, dạng <source_system>:<mã>"},
+    "event_params": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "value"],
+        "properties": {
+          "key": {"type": "string"},
+          "value": {
+            "type": "object",
+            "properties": {
+              "string_value": {"type": ["string", "null"]},
+              "int_value": {"type": ["integer", "null"]},
+              "double_value": {"type": ["number", "null"]}
+            }
+          }
+        }
+      },
+      "contains": {"properties": {"key": {"const": "ga_session_id"}}}
+    },
+    "device": {
+      "type": "object",
+      "required": ["category"],
+      "properties": {
+        "category": {"type": "string", "enum": ["mobile", "tablet", "desktop"]},
+        "operating_system": {"type": "string"},
+        "language": {"type": "string"},
+        "is_app": {"type": "boolean"}
+      }
+    },
+    "geo": {
+      "type": "object",
+      "properties": {"country": {"type": "string"}, "region": {"type": ["string", "null"]}, "city": {"type": ["string", "null"]}}
+    },
+    "traffic_source": {
+      "type": "object",
+      "properties": {"source": {"type": "string"}, "medium": {"type": "string"}, "name": {"type": ["string", "null"]}}
+    },
+    "ecommerce": {
+      "type": ["object", "null"],
+      "properties": {
+        "currency": {"type": "string", "enum": ["BRL", "GBP", "VND", "USD"]},
+        "value": {"type": "number", "minimum": 0},
+        "shipping": {"type": "number", "minimum": 0},
+        "transaction_id": {"type": "string"}
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["item_id"],
+        "properties": {
+          "item_id": {"type": "string"},
+          "item_name": {"type": ["string", "null"]},
+          "item_brand": {"type": ["string", "null"]},
+          "item_category": {"type": ["string", "null"]},
+          "price": {"type": "number", "minimum": 0},
+          "quantity": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "schema_version": {"type": "integer", "minimum": 1}
+  },
+  "allOf": [
+    {"if": {"properties": {"event_name": {"const": "search"}}},
+     "then": {"properties": {"event_params": {"contains": {"properties": {"key": {"const": "search_term"}}}}}}},
+    {"if": {"properties": {"event_name": {"enum": ["view_item", "add_to_cart", "remove_from_cart", "begin_checkout", "add_payment_info", "purchase", "view_item_list"]}}},
+     "then": {"required": ["items"], "properties": {"items": {"minItems": 1}}}},
+    {"if": {"properties": {"event_name": {"const": "purchase"}}},
+     "then": {"required": ["ecommerce"], "properties": {"ecommerce": {"required": ["transaction_id", "value", "currency"]}}}},
+    {"if": {"properties": {"event_name": {"const": "login"}}},
+     "then": {"properties": {"user_id": {"type": "string"}}}}
+  ]
+}
