@@ -21,3 +21,9 @@ Khai trong `compose.yml` ở thư mục này (đã `include` sẵn, cùng networ
 - Tên service bắt đầu bằng `serving-` (lệnh `sudo lh deploy serving` dựa vào tiền tố này).
 - `profiles: [serving]` và thêm `serving` vào `COMPOSE_PROFILES`.
 - Cổng bind `${BIND_IP}`; bí mật (API key LLM...) thêm vào `.env.example` dạng `__GEN__` hoặc nhờ duc_anh điền vào `.env`.
+
+## Giao diện AI assistant
+
+Giao diện chat nằm trong [`frontend/`](frontend/). Chạy độc lập bằng Python và cấu hình endpoint chatbot theo [hướng dẫn frontend](frontend/README.md). Đây là giao diện ban đầu; backend multi-agent và kết nối dữ liệu chưa được triển khai.
+
+Kế hoạch AI cho dữ liệu Olist: [RECOMMENDATIONS.md](RECOMMENDATIONS.md) (baseline, dữ liệu cần có, đánh giá theo thời gian, embedding/LLM và trách nhiệm các nhóm).
