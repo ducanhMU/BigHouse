@@ -4,7 +4,26 @@ This Compose project runs the chat UI and Gemini API separately from the lakehou
 
 Set `BIGHOUSE_PREVIEW_SECRETS_DIR` to a private directory outside the Git checkout. Provide `gemini.env` with `GEMINI_API_KEY` and `htpasswd` with one crypt SHA-512 or bcrypt hash per teammate. Give the gateway read access to the hash file. Keep the secret directory accessible only to the deployment owner.
 
-## Fixed VM endpoint
+## Fixed VM endpoint with Tailscale
+
+On the VM, start the dedicated Tailscale node and use its sign-in link to join the team's tailnet. This project stores the node identity and routing configuration in a dedicated Docker volume. It uses userspace networking and does not accept tailnet routes or change the VM's DNS settings.
+
+```bash
+docker compose -f serving_system/preview/compose.tailscale.yml up -d
+docker compose -f serving_system/preview/compose.tailscale.yml logs tailscale
+```
+
+Start the BigHouse gateway separately with its private credentials, using `docker compose -f serving_system/preview/compose.yml up -d --build gateway` after setting `BIGHOUSE_PREVIEW_SECRETS_DIR`. Verify the gateway requires a login for both `/` and `/api/chat` on `127.0.0.1:18501` before enabling a public route.
+
+For a browser link that works outside the tailnet, enable Funnel for this node in the team's Tailscale policy and run:
+
+```bash
+docker compose -f serving_system/preview/compose.tailscale.yml exec tailscale tailscale funnel --bg 18501
+```
+
+Use the HTTPS URL reported by `tailscale funnel status`. Teammates can open the link without Tailscale and sign in with their BigHouse accounts. For access limited to the tailnet, use `tailscale serve --bg 18501` instead. Keep the state volume across restarts and manage the node's key expiry in the Tailscale admin console. Use either Funnel or Serve on port 443 for this node.
+
+## Fixed VM endpoint with ngrok
 
 On the VM, put `NGROK_AUTHTOKEN` in `ngrok.env` inside the same private directory and set the file mode to `0600`. Use a dedicated agent credential from the team's ngrok account. The account's assigned development domain stays the same across tunnel restarts. Traffic inspection in the agent is disabled.
 
