@@ -33,7 +33,7 @@ Keep the existing gold `reco__*` naming and coordinate exact schemas with the da
 
 Use provider embedding APIs for category/known-attribute matching only as an experiment: products in the same category have little text to distinguish them. Rich semantic retrieval needs a separately licensed catalog with actual titles/descriptions and a reliable product ID mapping. When it exists, version the embedding model, dimensions, text hash and snapshot date; index only approved data, and rebuild vectors on model or document changes.
 
-Use an LLM behind the backend to translate natural-language requests into structured category/constraints, and optionally explain **retrieved** recommendations from reason codes and evidence. Validate its output and never let it invent names, availability, prices, review claims or product IDs. Provider keys stay in server-side configuration; decide which review text or identifiers may be sent to external APIs before sending them. The current static frontend is only a UI and its `messages`/`reply` JSON contract needs a backend; there is no AI model or API implemented yet.
+Use an LLM behind the backend to translate natural-language requests into structured category/constraints, and optionally explain **retrieved** recommendations from reason codes and evidence. Validate its output and never let it invent names, availability, prices, review claims or product IDs. Provider keys stay in server-side configuration; decide which review text or identifiers may be sent to external APIs before sending them. The local Gemini chat API implements the `messages`/`reply` contract and can be tested independently of the recommendation service. Catalog retrieval and ranking are separate milestones.
 
 ## Offline evaluation
 

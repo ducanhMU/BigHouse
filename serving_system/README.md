@@ -24,6 +24,6 @@ Khai trong `compose.yml` ở thư mục này (đã `include` sẵn, cùng networ
 
 ## Giao diện AI assistant
 
-Giao diện chat nằm trong [`frontend/`](frontend/). Chạy độc lập bằng Python và cấu hình endpoint chatbot theo [hướng dẫn frontend](frontend/README.md). Đây là giao diện ban đầu; backend multi-agent và kết nối dữ liệu chưa được triển khai.
+Giao diện chat nằm trong [`frontend/`](frontend/). Có thể chạy chế độ chat Gemini trên máy cá nhân theo [hướng dẫn frontend](frontend/README.md). Chế độ này dùng `GEMINI_API_KEY` từ `.env` và phục vụ giao diện cùng API trên cổng `8501`. Kết nối dữ liệu và backend multi-agent là các bước tiếp theo.
 
 Kế hoạch AI cho dữ liệu Olist: [RECOMMENDATIONS.md](RECOMMENDATIONS.md) (baseline, dữ liệu cần có, đánh giá theo thời gian, embedding/LLM và trách nhiệm các nhóm).
