@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Luồng demo P0: src-olist-db (olist.orders, olist.order_items) → NiFi → bronze.olist__orders, bronze.olist__order_items.
+"""Luồng batch Olist: src-olist-db (9 bảng schema olist) → NiFi → bronze.olist__* (data_design/01 §1; nạp FULL, mỗi lần một lô).
 
 Chạy trên server, quyền root, trong /opt/lakehouse:
     python3 data_flow/ingestion/nifi_flows/olist_bronze_demo.py             # tạo luồng (nếu chưa có) + nạp 1 lần
     python3 data_flow/ingestion/nifi_flows/olist_bronze_demo.py --chi-chay  # chỉ nạp thêm 1 lần (bronze append 1 lô mới)
     python3 data_flow/ingestion/nifi_flows/olist_bronze_demo.py --tao-lai   # xoá process group cũ, tạo lại từ đầu
+Chạy từ clone riêng (~/lakehouse) mà vẫn dùng .env và compose của bản chạy chính:
+    sudo LAKEHOUSE_ROOT=/opt/lakehouse python3 ~/lakehouse/data_flow/ingestion/nifi_flows/olist_bronze_demo.py
 
 Bản demo, khác bản đích ở data_design:
 - Danh sách bảng ghi cứng ở đây; bản đích đọc từ OpenMetadata (QĐ-003).
@@ -19,7 +21,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+ROOT = os.environ.get("LAKEHOUSE_ROOT") or os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "infra", "scripts", "kiem-tra"))
 os.chdir(ROOT)
 from kiem_tra import E, compose, trino  # noqa: E402
@@ -27,8 +29,11 @@ from nifi_api import NiFi  # noqa: E402
 
 DB = "src-olist-db"
 SRC_SCHEMA = "olist"
-TABLES = {"olist__orders": "orders", "olist__order_items": "order_items"}   # bảng bronze -> bảng nguồn
-PG_NAME = "bronze__olist_demo"
+# bảng bronze -> bảng nguồn (doc: mọi bảng nạp FULL, mỗi lần nạp là một lô _batch_id)
+TABLES = {f"olist__{t}": t for t in (
+    "geolocation", "product_category_name_translation", "customers", "sellers", "products",
+    "orders", "order_items", "order_payments", "order_reviews")}
+PG_NAME = "bronze__olist_batch"   # process group mới; "bronze__olist_demo" (P0, 2 bảng) để nguyên
 TECH = ["_ingest_ts", "_source", "_batch_id", "_op", "_op_ts"]
 
 
@@ -318,7 +323,7 @@ def main():
               f"{trino_so(f'SELECT count(DISTINCT _batch_id) FROM iceberg.bronze.{b}')} lô)")
     if len(xong) != len(TABLES):
         sys.exit("Chưa nạp xong trong thời gian chờ — xem NiFi UI, hoặc chạy lại với --cho 1800.")
-    print("XONG. Bước tiếp: chạy DAG ecom__p0__olist_batch (silver + gold).")
+    print("XONG. Bước tiếp: chạy DAG ecom__p0__olist_batch (silver 4 bước + gold).")
 
 
 if __name__ == "__main__":

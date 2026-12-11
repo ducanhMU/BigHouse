@@ -11,3 +11,5 @@ models:
       +schema: gold
     sales:
       +schema: gold
+    ops:
+      +schema: gold
