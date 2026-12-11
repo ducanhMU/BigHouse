@@ -1,10 +1,25 @@
 version: 2
 sources:
   - name: silver
+    description: "Silver mô hình chung (data_design/01 §5, 03 §3.1). Target prod đọc schema silver; target dev (lh dbt) đọc chính schema dev_<tên>, nơi lh spark-submit ghi silver."
     database: iceberg
-    schema: silver
+    schema: "{{ 'silver' if target.name == 'prod' else target.schema }}"
     tables:
       - name: ecom__orders
-        description: "Đơn hàng mọi thị trường, mô hình chung (data_design/01 §5.2). P0: chỉ Olist (BR)."
+        description: "1 dòng = 1 đơn, mọi thị trường. Hiện có Olist (BR)."
       - name: ecom__order_items
-        description: "Dòng hàng mọi thị trường. P0: chỉ Olist (BR)."
+        description: "1 dòng = 1 dòng hàng."
+      - name: ecom__payments
+        description: "1 dòng = 1 lần thanh toán."
+      - name: ecom__reviews
+        description: "1 dòng = 1 review (Olist: review gắn với đơn)."
+      - name: ecom__customers
+        description: "1 dòng = 1 khách (Olist: người mua thật customer_unique_id)."
+      - name: ecom__sellers
+        description: "1 dòng = 1 người bán."
+      - name: ecom__products
+        description: "1 dòng = 1 sản phẩm, có danh mục chung category_l1/l2."
+      - name: ecom__category_map
+        description: "Danh mục nguồn -> danh mục chung 2 cấp."
+      - name: ecom__geolocation
+        description: "1 dòng = 1 zip BR (toạ độ trung vị, tên phổ biến nhất)."

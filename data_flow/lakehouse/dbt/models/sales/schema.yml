@@ -1,7 +1,7 @@
 version: 2
 models:
   - name: sales__orders_wide
-    description: "1 dòng = 1 đơn. Tiền theo đơn vị `currency` của thị trường (BRL với BR). Thời điểm UTC; *_date_local theo giờ địa phương thị trường."
+    description: "1 dòng = 1 đơn. Tiền *_local theo đơn vị `currency` của thị trường (BRL với BR), *_usd theo tỷ giá ngày mua (NULL nếu chưa có tỷ giá, R-ALL-08). Thời điểm UTC; *_date_local, purchase_month theo giờ địa phương thị trường."
     columns:
       - name: order_key
         description: "<source_system>:<mã đơn nguồn>"
@@ -9,20 +9,97 @@ models:
       - name: market
         tests:
           - not_null
-          - accepted_values: {values: ["BR", "UK", "VN", "US"]}
+          - accepted_values:
+              arguments:
+                values: ["BR", "UK", "VN", "US"]
       - name: status
         description: "Trạng thái chung; NULL nếu trạng thái nguồn lạ (R-ORD-02)"
         tests:
-          - accepted_values: {values: ["placed", "paid", "shipped", "delivered", "canceled", "returned"]}
+          - accepted_values:
+              arguments:
+                values: ["placed", "paid", "shipped", "delivered", "canceled", "returned"]
+      - name: customer_key
+        description: "Khách (Olist: olist:<customer_unique_id>). NULL nếu không tìm được trong ecom__customers (R-ORD-06)."
+        tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: payment_method
+        description: "Hình thức thanh toán chính (PR-10: số tiền lớn nhất -> thứ tự nhỏ nhất); unknown nếu không có thanh toán."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["credit_card", "debit_card", "boleto", "voucher", "cod", "e_wallet", "paypal", "bank_transfer", "unknown"]
       - name: order_value_local
         description: "Giá trị đơn = doanh thu hàng + phí vận chuyển − giảm giá"
-        tests: [not_null]
+        tests:
+          - not_null
+          - ecom_min_value:
+              arguments:
+                min_value: 0
+      - name: payment_value_local
+        description: "Số tiền khách trả (tổng các lần thanh toán); có thể lệch order_value_local."
+      - name: review_rating
+        description: "Điểm review của đơn (PR-09 nếu đơn có nhiều review)"
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 1
+                max_value: 5
       - name: purchase_date_local
         tests: [not_null]
+
   - name: sales__daily
-    description: "1 dòng = 1 thị trường × 1 ngày đặt hàng. Chỉ đơn hợp lệ (is_valid_sale)."
+    description: "1 dòng = 1 thị trường × 1 ngày đặt hàng (giờ địa phương). Chỉ đơn hợp lệ (is_valid_sale)."
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns: [market, sale_date]
     columns:
       - name: sale_date
         tests: [not_null]
       - name: n_orders
         tests: [not_null]
+      - name: pct_new_customers
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: sales__category_monthly
+    description: "1 dòng = 1 thị trường × 1 danh mục chung (category_l1, category_l2) × 1 tháng đặt hàng. Doanh thu, số món: đơn hợp lệ."
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns: [market, category_l1, category_l2, sale_month]
+    columns:
+      - name: category_l1
+        tests: [not_null]
+      - name: items_value_local
+        tests:
+          - ecom_min_value:
+              arguments:
+                min_value: 0
+      - name: return_rate
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: sales__product_monthly
+    description: "1 dòng = 1 sản phẩm × 1 tháng đặt hàng. Doanh thu, số món: đơn hợp lệ."
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns: [market, product_key, sale_month]
+    columns:
+      - name: product_key
+        tests: [not_null]
+      - name: items_value_local
+        tests:
+          - ecom_min_value:
+              arguments:
+                min_value: 0
