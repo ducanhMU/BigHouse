@@ -1,0 +1,55 @@
+version: 2
+models:
+  - name: ops__delivery_sla
+    description: "1 dòng = 1 thị trường × 1 vùng (bang của khách) × 1 tháng đặt hàng. Chỉ đơn đã giao có số ngày giao hợp lệ. Ngày giao tính từ purchase_ts đến delivered_ts (UTC)."
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns: [market, region, order_month]
+    columns:
+      - name: n_delivered
+        tests:
+          - not_null
+          - ecom_min_value:
+              arguments:
+                min_value: 0
+                strict: true
+      - name: pct_late
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: avg_delivery_days
+        tests:
+          - ecom_min_value:
+              arguments:
+                min_value: 0
+
+  - name: ops__seller_scorecard
+    description: "1 dòng = 1 người bán × 1 tháng đặt hàng. Chỉ đơn hợp lệ. Tiền theo currency của thị trường và USD."
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns: [seller_key, order_month]
+    columns:
+      - name: seller_key
+        tests: [not_null]
+      - name: n_orders
+        tests:
+          - ecom_min_value:
+              arguments:
+                min_value: 0
+                strict: true
+      - name: pct_late
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: avg_review_rating
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 1
+                max_value: 5

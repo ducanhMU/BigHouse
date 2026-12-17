@@ -122,6 +122,25 @@ ssh -p <cổng ssh> -o 'ProxyCommand=openssl s_client -quiet -connect %h:%p -ser
   <user>@<tên máy server>
 ```
 
+## Terminal trên trình duyệt (ttyd), không cần ssh
+
+Dùng khi chỉ cần gõ lệnh trên server (git pull, docker compose, xem log) mà không muốn mở ssh. Mở UI web vẫn phải dùng tunnel ở trên.
+
+- Địa chỉ: `https://<tên máy server>:10000`. Chỉ mở được khi máy bạn **đã vào tailnet** của người giữ máy host: cài Tailscale, đăng nhập bằng tài khoản đã được mời.
+- Đăng nhập: user `lakehouse`, mật khẩu chung của nhóm. Ai có quyền root lấy bằng `sudo cat /etc/lakehouse/ttyd.env`.
+- Vào thẳng shell **root** ở `/opt/lakehouse`. Đóng tab thì shell và lệnh đang chạy cũng mất. Việc chạy lâu (tải dữ liệu, job dài) phải để systemd chạy, vì VM tự tắt lúc 23:00.
+
+Cài và quản trị:
+
+| Việc | Ở đâu | Lệnh |
+|---|---|---|
+| Cài hoặc cập nhật ttyd | VM, root | `bash infra/scripts/server/cai-ttyd.sh` |
+| Đổi mật khẩu | VM, root | `rm /etc/lakehouse/ttyd.env && bash infra/scripts/server/cai-ttyd.sh` |
+| Mở ra tailnet (một lần) | **máy host**, người giữ máy | `sudo tailscale serve --bg --https=10000 http://<IP VM>:7681` |
+| Đóng lại | máy host | `sudo tailscale serve --https=10000 off` |
+
+Dùng `tailscale serve`, **không** dùng `funnel`. Funnel mở ra internet, và khi đó chỉ còn một lớp mật khẩu giữ quyền root.
+
 ## Khi không vào được
 
 | Hiện tượng | Nguyên nhân | Cách xử lý |
