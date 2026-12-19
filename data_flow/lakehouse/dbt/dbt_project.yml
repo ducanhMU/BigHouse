@@ -3,6 +3,7 @@ version: "1.0.0"
 profile: lakehouse
 model-paths: ["models"]
 macro-paths: ["macros"]
+seed-paths: ["seeds"]
 
 models:
   lakehouse:
@@ -13,3 +14,7 @@ models:
       +schema: gold
     ops:
       +schema: gold
+
+seeds:
+  lakehouse:
+    +schema: silver

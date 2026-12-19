@@ -1,0 +1,63 @@
+version: 2
+
+# Bảng tham chiếu nạp từ CSV trong repo (data_design/00 §2, §6; 01 §4; 06 §2). Nạp: dbt build --select "resource_type:seed"
+seeds:
+  - name: ecom__markets
+    description: "1 dòng = 1 thị trường: hệ thống nguồn, tiền tệ, múi giờ, ngôn ngữ text và từ khoá tìm kiếm."
+    config:
+      column_types: {market: varchar, source_system: varchar, market_name: varchar, country_code: varchar, currency: varchar, timezone: varchar, text_language: varchar, search_language: varchar}
+    columns:
+      - name: market
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments: {values: [BR, UK, VN, US]}
+      - name: country_code
+        description: "ISO-3166 alpha-2 (UK -> GB)."
+      - name: currency
+        tests: [not_null]
+      - name: timezone
+        tests: [not_null]
+
+  - name: ref__vnd_usd_monthly
+    description: "1 dòng = 1 tháng: số VND đổi 1 USD, trung bình các ngày trong tháng. ECB không có VND. Nguồn: fawazahmed0/currency-api (tỷ giá thị trường, không phải tỷ giá trung tâm NHNN). Tháng cuối có thể chưa đủ ngày (xem n_days); tháng chưa có dòng thì dùng tháng gần nhất trước đó. rate_to_usd = 1 / vnd_per_usd, cần ít nhất 12 chữ số thập phân."
+    config:
+      column_types: {rate_month: date, currency: varchar, vnd_per_usd: "decimal(12,2)", n_days: integer, fx_source: varchar, source_name: varchar, retrieved_date: date}
+    columns:
+      - name: rate_month
+        tests: [unique, not_null]
+      - name: vnd_per_usd
+        tests:
+          - not_null
+          - ecom_between:
+              arguments: {min_value: 20000, max_value: 35000}
+
+  - name: ref__vn_provinces
+    description: "1 dòng = 1 tỉnh/thành Việt Nam (34 đơn vị từ 01/07/2025), mã theo danh mục hành chính nhà nước. Nguồn: provinces.open-api.vn, lấy 19/12/2026."
+    config:
+      column_types: {province_code: varchar, province_name: varchar, province_name_ascii: varchar}
+    columns:
+      - name: province_code
+        tests: [unique, not_null]
+      - name: province_name_ascii
+        description: "Không dấu, dùng cho geo.region của sự kiện GA4 (vd Ha Noi)."
+        tests: [unique, not_null]
+
+  - name: ref__amazon_category_l1
+    description: "1 dòng = 1 danh mục (tên file) Amazon Reviews 2023 -> danh mục chung cấp 1, cùng bộ 16 nhóm với Olist (CATEGORY_L1 trong ecom_silver__olist.py)."
+    config:
+      column_types: {source_category: varchar, category_l1: varchar, mapping_method: varchar, is_physical: boolean}
+    columns:
+      - name: source_category
+        tests: [unique, not_null]
+      - name: category_l1
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [beauty_health, electronics, home_furniture, home_appliances, home_kitchen, tools_construction, fashion, sports_leisure,
+                         toys_baby, food_drinks, books_media_music, office_stationery, auto, pets, gifts_party_art, business_industry, unknown]
+      - name: is_physical
+        description: "false = hàng số, thẻ quà, thuê bao hoặc Unknown: không đưa vào shop VN/US."
+        tests: [not_null]

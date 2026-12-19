@@ -82,7 +82,7 @@ Trạng thái `shop`: `pending`, `paid`, `shipped`, `delivered`, `canceled`, `re
 
 ECB công bố tỷ giá tham chiếu EUR hằng ngày (XML/CSV, có lịch sử từ 1999). NiFi `InvokeHTTP` lấy file lịch sử một lần, sau đó lấy file ngày → `bronze.ecb__fx_daily` (`date`, `currency`, `rate_per_eur`).
 
-ECB **không có VND**: dùng tỷ giá VND/USD cố định theo tháng từ file seed trong repo (ghi rõ nguồn và ngày lấy), gắn cờ `fx_source = 'seed'`.
+ECB **không có VND**: dùng tỷ giá VND/USD cố định theo tháng từ file seed trong repo (ghi rõ nguồn và ngày lấy), gắn cờ `fx_source = 'seed'`. File seed: `data_flow/lakehouse/dbt/seeds/ref__vnd_usd_monthly.csv`. `rate_to_usd` cần `decimal(18,12)`: 1 VND ≈ 0,000038 USD, để 8 chữ số thập phân chỉ còn 4 chữ số có nghĩa.
 
 Silver `ecom__fx_rates`: (`rate_date`, `currency`, `rate_to_usd`, `fx_source`), có đủ mọi ngày (cuối tuần lấy ngày làm việc trước đó).
 
