@@ -33,4 +33,13 @@ bash data_flow/sources/download/day_len_landing.sh                              
 - Chỉ chạy một phần: `tai_raw.sh olist uci ecb bitext`, `chuan_bi_landing.sh uci ecb bitext`.
 - Lấy mẫu Amazon: chỉnh `--target` (review mỗi danh mục, mặc định 160.000), `--cap`, `--min-reviews` trong `lay_mau_amazon.py`; `WORKERS=3` mặc định (mỗi worker cần ~0,5–1 GB RAM).
 
+## Kiểm đủ / thiếu / thừa
+
+```bash
+python3 data_flow/sources/download/kiem_nguon.py            # tất cả; chỉ đọc
+python3 data_flow/sources/download/kiem_nguon.py uci ecb    # vài mục: olist shop uci ecb bitext amazon bucket
+```
+
+So dữ liệu thật với [data_design/06](../../data_design/06-nguon-du-lieu.md): số bảng, số dòng, khoảng thời gian, file hỏng, landing đã lên bucket chưa.
+
 Dữ liệu không commit vào git. Thư mục `/opt/lakehouse-data` nằm ngoài repo, chưa có sao lưu tự động (B7): raw tải lại được, nhưng mất công nhiều giờ.
