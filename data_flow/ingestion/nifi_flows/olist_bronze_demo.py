@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Luồng batch Olist: src-olist-db (9 bảng schema olist) → NiFi → bronze.olist__* (data_design/01 §1; nạp FULL, mỗi lần một lô).
+"""[ĐÃ THAY bằng om_db.py, giữ để tham khảo] Luồng batch Olist: src-olist-db (9 bảng schema olist) → NiFi → bronze.olist__* (data_design/01 §1; nạp FULL, mỗi lần một lô).
 
 Chạy trên server, quyền root, trong /opt/lakehouse:
     python3 data_flow/ingestion/nifi_flows/olist_bronze_demo.py             # tạo luồng (nếu chưa có) + nạp 1 lần

@@ -103,10 +103,11 @@ services:
       - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - airflow-logs:/var/log/airflow:ro      # log từng task (khai volume trùng với infra/airflow)
       - filebeat-data:/usr/share/filebeat/data
     depends_on:
       es-init: {condition: service_completed_successfully}
-    mem_limit: 256m
+    mem_limit: 384m
 
 volumes:
   prometheus-data:
@@ -114,3 +115,4 @@ volumes:
     external: true
     name: lakehouse_grafana-data
   filebeat-data:
+  airflow-logs:

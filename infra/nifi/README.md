@@ -14,7 +14,7 @@
 | Heap | 2 GB (container 3 GB) | |
 | Content archive | 6 giờ / 20 % đĩa | Archive từng chiếm hàng trăm GB/node ở cụm tham chiếu |
 | Repo | mỗi repo một named volume, không symlink | Symlink repo từng làm NiFi không khởi động được |
-| Driver JDBC | volume `/opt/nifi/jdbc` (job `nifi-jdbc-init`) | Có sẵn PostgreSQL |
+| Driver JDBC | volume `/opt/nifi/jdbc` (job `nifi-jdbc-init`) | Có sẵn PostgreSQL, Trino |
 | `NIFI_SENSITIVE_PROPS_KEY` | trong `.env` | Mất khoá = phải nhập lại mật khẩu trong flow |
 
 ## Ghi Iceberg (đã kiểm POC)

@@ -13,7 +13,9 @@ echo "Spark event log" | mc pipe s3/spark-events/logs/README.txt >/dev/null
 # user|secret|policy
 for row in "lakekeeper|$S3_LAKEKEEPER_SECRET|lakekeeper-rw" \
            "spark|$S3_SPARK_SECRET|spark-rw" \
-           "backup|$S3_BACKUP_SECRET|backup-rw"; do
+           "backup|$S3_BACKUP_SECRET|backup-rw" \
+           "nifi|$S3_NIFI_SECRET|landing-ro" \
+           "openmetadata|$S3_OPENMETADATA_SECRET|dbt-artifacts-ro"; do
   user=$(echo "$row" | cut -d'|' -f1); secret=$(echo "$row" | cut -d'|' -f2); pol=$(echo "$row" | cut -d'|' -f3)
   mc admin policy create s3 "$pol" "/policies/$pol.json" >/dev/null
   mc admin user add s3 "$user" "$secret" >/dev/null

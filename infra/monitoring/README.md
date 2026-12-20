@@ -8,7 +8,7 @@
 | `cadvisor` | CPU/RAM/IO/OOM từng container |
 | `node-exporter` | Máy chủ: CPU, RAM, đĩa |
 | `statsd-exporter` | Metrics Airflow (task, DAG, pool) — map tên ở `statsd/mapping.yml` |
-| `filebeat` | Log mọi container → ES `logs-docker-lakehouse` |
+| `filebeat` | Log mọi container + log từng task Airflow (`container.name: airflow-task`, kèm `airflow.dag_id`, `airflow.task_id`, `airflow.run_id`) → ES `logs-docker-lakehouse` |
 | `grafana` (3000) | Datasource **Prometheus** + **Logs** (ES); dashboard nạp từ `observability/grafana/dashboards/` |
 
 Target có sẵn (`prometheus/prometheus.yml`): prometheus, cadvisor, node, airflow, lakekeeper, object-storage, trino (user `monitor`), spark-master, spark-applications, spark-worker.
