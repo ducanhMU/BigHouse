@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lakehouse/generator.manifest/v1",
+  "title": "generator.manifest v1",
+  "description": "landing/generator/manifest/dt=YYYY-MM-DD/run-<run_id>.json. Một file mỗi lần chạy replay, hoặc mỗi giờ ở chế độ live. Dùng để đối chiếu lỗi đã chèn và đã bắt (data_design/04 §6).",
+  "type": "object",
+  "required": ["run_id", "mode", "markets", "seed", "started_at", "ended_at", "counts", "injected", "schema_version"],
+  "properties": {
+    "run_id": {"type": "string"},
+    "mode": {"type": "string", "enum": ["replay-olist", "replay-uci", "live-shop"]},
+    "markets": {"type": "array", "minItems": 1, "items": {"type": "string", "enum": ["BR", "UK", "VN", "US"]}},
+    "seed": {"type": "integer"},
+    "window": {"type": ["object", "null"], "description": "Cửa sổ thời gian mô phỏng (replay)",
+      "required": ["from", "to"], "properties": {"from": {"type": "string", "format": "date"}, "to": {"type": "string", "format": "date"}}},
+    "started_at": {"type": "string", "format": "date-time"},
+    "ended_at": {"type": "string", "format": "date-time"},
+    "counts": {"type": "object", "required": ["events_sent", "sessions", "purchases"],
+      "description": "events_sent = số message đã gửi vào web.ga4.events, tính cả bản gửi lặp của S-DUP",
+      "additionalProperties": {"type": "integer", "minimum": 0}},
+    "injected": {"type": "array", "items": {"type": "object", "required": ["scenario", "n"],
+      "properties": {
+        "scenario": {"type": "string", "enum": ["S-DUP", "S-LATE", "S-FUTURE", "S-BADNAME", "S-NOID", "S-UNKPROD", "S-BOT", "S-DRIFT", "S-ORPHAN"]},
+        "n": {"type": "integer", "minimum": 0, "description": "Số message bị chèn lỗi; riêng S-BOT là số phiên"},
+        "event_ids": {"type": "array", "items": {"type": "string"}, "description": "Bỏ trống khi lỗi là thiếu event_id"},
+        "session_ids": {"type": "array", "items": {"type": "string"}, "description": "S-BOT: <user_pseudo_id>.<ga_session_id>"}
+      }}},
+    "ticket_labels": {"type": "array", "description": "Nhãn thật của ticket trong lần chạy này", "items": {
+      "type": "object", "required": ["ticket_id", "intent", "order_id"],
+      "properties": {"ticket_id": {"type": "string"}, "intent": {"type": "string"}, "order_id": {"type": ["string", "null"]}}}},
+    "schema_version": {"type": "integer", "minimum": 1}
+  }
+}

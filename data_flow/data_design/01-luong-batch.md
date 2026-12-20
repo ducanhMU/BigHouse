@@ -71,8 +71,11 @@ Nền tảng mới của GlobalMart, **schema khác Olist** (cố ý): generator
 | `shop.customers` | `customer_id` | `market`, `full_name`, `email_hash`, `phone_hash`, `province`/`state`, `city`, `signup_ts`, `updated_at` |
 | `shop.products` | `asin` | nạp từ Amazon metadata: `title`, `brand`, `category_path`, `list_price_usd`, `updated_at` |
 | `shop.orders` | `order_id` (`VN-2026-000123`) | `market`, `customer_id`, `status`, `currency`, `subtotal`, `shipping_fee`, `discount`, `total`, `payment_method`, `created_at`, `paid_at`, `shipped_at`, `delivered_at`, `canceled_at`, `updated_at` |
-| `shop.order_lines` | `order_id`, `line_no` | `asin`, `quantity`, `unit_price`, `line_total` |
+| `shop.order_lines` | `order_id`, `line_no` | `asin`, `quantity`, `unit_price`, `line_total`, `updated_at` |
 | `shop.returns` | `return_id` | `order_id`, `line_no`, `reason_code`, `requested_at`, `status`, `updated_at` |
+| `shop.reviews` | `review_id` | `order_id`, `line_no`, `customer_id`, `asin`, `rating`, `title`, `body`, `created_at`, `updated_at` (review gắn đơn đã giao, [03 §1.2](03-luong-text-ban-cau-truc.md)) |
+
+DDL đủ kiểu dữ liệu: [schemas/shop.sql](schemas/shop.sql).
 
 Tất cả INCREMENTAL theo `updated_at` → `bronze.shop__<bảng>`. Đơn được cập nhật nhiều lần trong vòng đời (đặt → thanh toán → giao → có thể trả) nên silver phải `MERGE` theo PR-01: đây là chỗ kiểm chứng INCREMENTAL + MERGE thật sự.
 
