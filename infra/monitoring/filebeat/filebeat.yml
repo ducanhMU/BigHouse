@@ -1,4 +1,4 @@
-# Thu log mọi container -> Elasticsearch data stream logs-docker-lakehouse (ILM xoá sau N ngày)
+# Thu log mọi container + log từng task Airflow -> Elasticsearch data stream logs-docker-lakehouse (ILM xoá sau N ngày)
 filebeat.inputs:
   - type: filestream
     id: docker-containers
@@ -6,12 +6,55 @@ filebeat.inputs:
     parsers:
       - container: ~
     prospector.scanner.symlinks: true
+    processors:
+      - add_docker_metadata: ~
+      - rename:
+          fields: [{from: "container.labels.com_docker_compose_service", to: "service.name"}]
+          ignore_missing: true
+
+  # Airflow 3 ghi log task ra file JSON trong volume airflow-logs, không ra stdout của container.
+  # Lọc bằng container.name: "airflow-task"; biết DAG/task nào qua airflow.dag_id, airflow.task_id, airflow.run_id.
+  - type: filestream
+    id: airflow-tasks
+    paths: ["/var/log/airflow/dag_id=*/**/attempt=*.log"]
+    ignore_older: 72h
+    # Mặc định Filebeat 9 nhận diện file bằng 1024 byte đầu => bỏ qua log task ngắn. Dùng inode.
+    file_identity.native: ~
+    prospector.scanner.fingerprint.enabled: false
+    processors:
+      - script:
+          lang: javascript
+          source: >
+            function process(e) {
+              var p = e.Get("log.file.path") || "";
+              ["dag_id", "run_id", "task_id", "map_index", "attempt"].forEach(function (k) {
+                var m = p.match(new RegExp(k + "=([^/]+?)(\\.log)?(/|$)"));
+                if (m) e.Put("airflow." + k, m[1]);
+              });
+              e.Put("container.name", "airflow-task");
+              e.Put("service.name", "airflow-task");
+              var d;
+              try { d = JSON.parse(e.Get("message")); } catch (x) { return; }
+              if (!d || typeof d !== "object") return;
+              var msg = String(d.event || "");
+              (d.error_detail || []).forEach(function (x) {
+                msg += "\n" + x.exc_type + ": " + x.exc_value;
+                (x.frames || []).slice(-3).forEach(function (f) {
+                  msg += "\n  " + f.filename + ":" + f.lineno + " " + f.name;
+                });
+              });
+              e.Put("message", msg);
+              if (d.level) e.Put("log.level", d.level);
+              if (d.timestamp) e.Put("airflow.luc", d.timestamp);
+            }
+      - timestamp:
+          field: airflow.luc
+          layouts: ["2006-01-02T15:04:05.999999Z07:00"]
+          ignore_missing: true
+          ignore_failure: true
+      - drop_fields: {fields: ["airflow.luc"], ignore_missing: true}
 
 processors:
-  - add_docker_metadata: ~
-  - rename:
-      fields: [{from: "container.labels.com_docker_compose_service", to: "service.name"}]
-      ignore_missing: true
   - drop_fields:
       fields: ["container.labels", "agent", "ecs", "host", "input", "log.file", "log.offset"]
       ignore_missing: true

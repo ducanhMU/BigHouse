@@ -19,6 +19,9 @@ services:
         set -e
         f=/jdbc/postgresql-${PG_JDBC_VERSION}.jar
         [ -s "$$f" ] || curl -sfL -o "$$f" https://repo1.maven.org/maven2/org/postgresql/postgresql/${PG_JDBC_VERSION}/postgresql-${PG_JDBC_VERSION}.jar
+        # Trino: luồng nạp tạo bảng bronze và xoá lô cũ của bảng FULL
+        t=/jdbc/trino-jdbc-${TRINO_JDBC_VERSION}.jar
+        [ -s "$$t" ] || curl -sfL -o "$$t" https://repo1.maven.org/maven2/io/trino/trino-jdbc/${TRINO_JDBC_VERSION}/trino-jdbc-${TRINO_JDBC_VERSION}.jar
         chown -R 1000:1000 /jdbc
         ls -la /jdbc
 
@@ -37,6 +40,9 @@ services:
       NIFI_JVM_HEAP_INIT: 1g
       NIFI_JVM_HEAP_MAX: 2g
       TZ: UTC
+      # Luồng đọc các biến này lúc chạy (Expression Language) => bí mật không nằm trong flow.json
+      AIRFLOW_NIFI_PASSWORD: ${AIRFLOW_NIFI_PASSWORD}
+      OPENMETADATA_NIFI_BOT_TOKEN: ${OPENMETADATA_NIFI_BOT_TOKEN:-}
     # Giới hạn content archive trước khi khởi động (bài học: archive từng chiếm hàng trăm GB)
     entrypoint: ["/bin/bash", "-c"]
     command:

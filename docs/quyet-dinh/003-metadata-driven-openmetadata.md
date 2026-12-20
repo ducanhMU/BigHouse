@@ -1,7 +1,7 @@
 # QĐ-003: Luồng NiFi điều khiển bằng metadata trên OpenMetadata
 
 - Ngày: 30/11/2026
-- Trạng thái: **Đề xuất**
+- Trạng thái: **Đã làm** 20/12/2026 (`om_db.py`, `file_landing.py`; cách chạy: [nap-bronze.md](../huong-dan/nap-bronze.md))
 - Thay cho đề xuất cũ "bảng điều khiển `ctl.ingest_config` trong PostgreSQL"
 
 ## Bối cảnh
@@ -67,3 +67,12 @@ Nhóm lakehouse cần thêm bảng hoặc đổi chế độ nạp thì mở iss
 - OpenMetadata: bot `nifi-bot` chỉ đọc; tạo sẵn classification `Ingest` và các custom property trên `table` (script khởi tạo, chạy lại không tạo trùng).
 - PostgreSQL: DB `nifi` gồm bảng `ingest_checkpoint`, `ingest_log`, và `ingest_config_snapshot`. Bảng snapshot là bản chụp cấu hình đọc từ OM lần gần nhất: OM không trả lời thì NiFi dùng bản này, ingestion không dừng.
 - NiFi: controller service dùng chung (`DBCPConnectionPoolLookup`, `RESTIcebergCatalog`, reader/writer), driver JDBC đặt trong volume `/opt/nifi/jdbc` (không symlink), và một **template luồng mẫu** chạy được với DB nguồn mẫu.
+
+## Khác biệt khi triển khai (20/12/2026)
+
+| Thiết kế | Đã làm | Vì sao |
+|---|---|---|
+| FULL ghi đè trong một giao dịch | Ghi lô mới, rồi xoá lô cũ qua Trino | `PutIcebergRecord` chỉ nối thêm. Người đọc không bao giờ thấy bảng rỗng, nhưng trong vài giây có thể thấy hai lô ⇒ đọc theo `_batch_id` lớn nhất |
+| Bronze tự thêm cột | Dừng nạp bảng đó, ghi `FAILED` kèm tên cột | Tránh mất cột mới trong im lặng |
+| Ghi kết quả lên Activity Feed của OpenMetadata | Chưa làm, dùng `ingest_log` | Bot NiFi chỉ có quyền đọc |
+| Lịch 00:00 UTC | 03:30 UTC (10:30 giờ VN) | Máy chủ tắt 23:00–8:30 giờ VN |

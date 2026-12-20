@@ -59,7 +59,7 @@ scenarios:            # tỷ lệ chèn lỗi, xem §5
   S-NOID: 0.0005
   S-UNKPROD: 0.002
   S-BOT: 0.002
-  S-DRIFT: {from: "2026-12-10"}
+  S-DRIFT: {from: "2027-01-05"}   # đặt sau ngày silver chạy ổn với schema v1
   S-ORPHAN: 0.001
 ```
 
@@ -96,6 +96,8 @@ flowchart LR
 
 ## 3. Topic và message
 
+Mẫu đầy đủ từng loại, quy tắc và công cụ kiểm: [07-hop-dong-generator.md](07-hop-dong-generator.md).
+
 | Topic | Key | Partition | Giữ | Schema |
 |---|---|---|---|---|
 | `web.ga4.events` | `user_pseudo_id` (giữ thứ tự theo người dùng) | 6 | 72 giờ | [schemas/web.ga4.events.v1.json](schemas/web.ga4.events.v1.json) |
@@ -107,14 +109,14 @@ flowchart LR
 {
   "event_id": "5f1c…uuid",
   "event_name": "add_to_cart",
-  "event_timestamp": 1794816903120000,
+  "event_timestamp": 1796458503120000,
   "event_ts": "2026-12-05T15:15:03.120+07:00",
   "sent_ts": "2026-12-05T08:15:04.010Z",
   "market": "VN",
   "user_pseudo_id": "1907453210.1764900000",
   "user_id": "shop:VN-C-000871",
   "event_params": [
-    {"key": "ga_session_id", "value": {"int_value": 1764921300}},
+    {"key": "ga_session_id", "value": {"int_value": 1796458200}},
     {"key": "ga_session_number", "value": {"int_value": 3}},
     {"key": "page_location", "value": {"string_value": "https://vn.globalmart.example/p/B07XYZ1234"}},
     {"key": "engagement_time_msec", "value": {"int_value": 5400}}
@@ -141,18 +143,21 @@ flowchart LR
 | `begin_checkout`, `add_payment_info` | `items[]`, `ecommerce.value`; `add_payment_info` có `event_params.payment_type` |
 | `purchase` | `ecommerce.transaction_id` (= mã đơn nguồn), `ecommerce.value`, `ecommerce.shipping`, `items[]` |
 
-Ba mốc thời gian: `event_ts` (sự kiện xảy ra, theo đồng hồ của chế độ đang chạy), `sent_ts` (lúc gửi, đồng hồ thật UTC), `sent_sim_ts` (lúc gửi theo đồng hồ mô phỏng, chỉ có ở replay; ở live bằng `sent_ts`). Đến trễ: `sent_sim_ts − event_ts` lớn.
+Ba mốc thời gian: `event_ts` (sự kiện xảy ra, theo đồng hồ của chế độ đang chạy), `sent_ts` (lúc gửi, đồng hồ thật UTC), `sent_sim_ts` (lúc gửi theo đồng hồ mô phỏng, chỉ có ở replay; ở live bỏ trường này, coi như bằng `sent_ts`). Đến trễ: `coalesce(sent_sim_ts, sent_ts) − event_ts` lớn.
 
 ### 3.2 `shop.oms.order_status`
 
 `event_id`, `order_id`, `market`, `status`, `previous_status`, `event_ts`, `sent_ts`. Chỉ chế độ live (đơn `shop`); BR/UK đã có mốc thời gian trong bảng đơn.
 
-## 4. Bronze (NiFi `ConsumeKafkaRecord` → `MergeRecord` → `PutIcebergRecord`)
+## 4. Bronze (NiFi `ConsumeKafka` → gom lô → `PutIcebergRecord`)
+
+Đã làm: `data_flow/ingestion/nifi_flows/kafka_stream.py`, vận hành ở [docs/huong-dan/nap-bronze.md](../../docs/huong-dan/nap-bronze.md).
 
 - **`bronze.web__ga4_events`**: cột cấp 1 (`event_id`, `event_name`, `event_ts`, `market`, `user_pseudo_id`, `user_id`, `schema_version`) để lọc; `event_params`, `device`, `geo`, `traffic_source`, `ecommerce`, `items` giữ **dạng chuỗi JSON**; cộng `_raw`, `_kafka_*`, cột kỹ thuật. Trường lạ hay sai kiểu không làm hỏng việc ghi bronze.
-- **`bronze.shop__order_status_events`**: trường §3.2 + cột kỹ thuật.
+- **`bronze.shop__order_status_events`**: trường §3.2 + `_raw`, `_kafka_*`, cột kỹ thuật.
+- Mọi cột là chuỗi. Message không phải JSON vẫn vào bronze, chỉ có `_raw` và `_kafka_*` (silver cách ly theo R-EVT-01).
 
-Offset chỉ commit sau khi ghi Iceberg thành công; gộp lô 1–5 phút để tránh file nhỏ.
+Gộp lô 5 phút để tránh file nhỏ. Offset commit khi NiFi đã lưu message xuống đĩa (khác bản thiết kế đầu: commit sau khi ghi Iceberg; NiFi không hỗ trợ). Lô ghi hỏng nằm ở hàng đợi LỖI của NiFi và nạp lại được; `--kiem` đối chiếu từng offset nên thấy ngay nếu thiếu hay lặp.
 
 ## 5. Kịch bản chèn lỗi có kiểm soát
 

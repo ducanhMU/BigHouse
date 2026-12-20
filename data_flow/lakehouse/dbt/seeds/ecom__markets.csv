@@ -1,0 +1,5 @@
+market,source_system,market_name,country_code,currency,timezone,text_language,search_language
+BR,olist,Brazil,BR,BRL,America/Sao_Paulo,pt,pt
+UK,uci_retail,United Kingdom,GB,GBP,Europe/London,en,en
+VN,shop,Vietnam,VN,VND,Asia/Ho_Chi_Minh,en,vi
+US,shop,United States,US,USD,America/New_York,en,en

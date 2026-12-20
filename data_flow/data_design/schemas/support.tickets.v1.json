@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lakehouse/support.tickets/v1",
+  "title": "support.tickets v1",
+  "description": "Một dòng JSONL trong landing/support/tickets/dt=YYYY-MM-DD/. KHÔNG có cột order_id hay intent: mã đơn nằm trong text (R-TKT-01), nhãn intent nằm trong manifest.",
+  "type": "object",
+  "required": ["ticket_id", "market", "customer_id", "channel", "created_at", "text"],
+  "additionalProperties": false,
+  "properties": {
+    "ticket_id": {"type": "string", "pattern": "^(VN|US)-T-[0-9]{6,}$"},
+    "market": {"type": "string", "enum": ["VN", "US"]},
+    "customer_id": {"type": "string", "pattern": "^(VN|US)-C-[0-9]{6,}$"},
+    "channel": {"type": "string", "enum": ["email", "chat", "app"]},
+    "created_at": {"type": "string", "format": "date-time", "description": "ISO-8601 có offset theo múi giờ thị trường"},
+    "text": {"type": "string", "description": "Câu khách viết (tiếng Anh, từ Bitext), đã thay mọi chỗ trống {{…}}"}
+  }
+}

@@ -36,7 +36,7 @@ call() { # call <method> <path> <json> <mô tả>
 }
 
 call PUT /classifications '{"name":"Ingest","description":"Lịch nạp dữ liệu nguồn → bronze. Gắn tag lên bảng nguồn để NiFi tự nạp (QĐ-003)."}' "classification Ingest"
-call PUT /tags '{"classification":"Ingest","name":"Daily","description":"Nạp hằng ngày 00:00 UTC"}' "tag Ingest.Daily"
+call PUT /tags '{"classification":"Ingest","name":"Daily","description":"Nạp hằng ngày 03:30 UTC (10:30 giờ VN)"}' "tag Ingest.Daily"
 call PUT /tags '{"classification":"Ingest","name":"Hourly","description":"Nạp mỗi giờ"}' "tag Ingest.Hourly"
 
 type_id() { curl -s -H "$H" "$OM/metadata/types/name/$1" | sed -n 's/^{"id":"\([^"]*\)".*/\1/p'; }
@@ -52,5 +52,5 @@ prop nifi_connection  "Khoá DBCP trong NiFi (DBCPConnectionPoolLookup) để đ
 prop ingest_mode      "FULL | INCREMENTAL"
 prop increment_column "Cột mốc tăng dần khi INCREMENTAL"
 prop fetch_filter     "Điều kiện WHERE thêm khi lấy dữ liệu (cấm ; và comment)"
-prop target_table     "Ghi đè tên bảng bronze mặc định bronze.<nguồn>__<bảng>"
+prop target_table     "Ghi đè tên bảng bronze mặc định <service>__<bảng> (chỉ ghi tên bảng, không kèm bronze.)"
 echo "openmetadata-init: xong"

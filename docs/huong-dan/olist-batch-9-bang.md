@@ -9,7 +9,7 @@ src-olist-db ──NiFi──► bronze.olist__* (9) ──Spark, 4 bước─�
 
 | Bước | Thành phần | File |
 |---|---|---|
-| Nguồn → bronze | NiFi, process group `bronze__olist_batch` (dựng bằng script) | `data_flow/ingestion/nifi_flows/olist_bronze_demo.py` |
+| Nguồn → bronze | NiFi, process group `bronze__db_openmetadata` (từ 20/12, xem [nap-bronze.md](nap-bronze.md)); trước đó là `bronze__olist_batch` | `data_flow/ingestion/nifi_flows/om_db.py` |
 | bronze → silver | Spark, `--step 1…4` | `data_flow/lakehouse/spark_jobs/ecom_silver__olist.py` (thay `ecom_silver__olist_orders.py` của P0) |
 | silver → gold | dbt trên Trino, model + test | `data_flow/lakehouse/dbt/models/sales/`, `models/ops/` |
 | Điều phối silver + gold | Airflow DAG `ecom__p0__olist_batch` (giữ dag_id cũ) | `data_flow/lakehouse/dags/ecom__p0__olist_batch.py` |

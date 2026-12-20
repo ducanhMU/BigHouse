@@ -24,7 +24,7 @@ Gold dùng **một schema `gold`** và tiền tố chủ đề (không tách sch
 | `VN` | `shop` | VND | `Asia/Ho_Chi_Minh` | en (review, ticket); vi (từ khoá tìm kiếm) |
 | `US` | `shop` | USD | `America/New_York` | en |
 
-Danh sách này là bảng tham chiếu `silver.ecom__markets` (nạp từ file seed trong repo).
+Danh sách này là bảng tham chiếu `silver.ecom__markets` (nạp từ `data_flow/lakehouse/dbt/seeds/ecom__markets.csv`). Bảng tham chiếu khác nạp từ seed có tiền tố `silver.ref__*`: tỷ giá VND, tỉnh/thành VN, danh mục Amazon.
 
 ## 3. Khoá
 

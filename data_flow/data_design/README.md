@@ -88,7 +88,8 @@ Chi tiết bảng: [05-gold-theo-chu-de.md](05-gold-theo-chu-de.md).
 | [04-chat-luong-du-lieu.md](04-chat-luong-du-lieu.md) | Rule P1/P2/P3 theo nguồn, priority rule, cách ly, đối chiếu chèn ↔ bắt |
 | [05-gold-theo-chu-de.md](05-gold-theo-chu-de.md) | Bảng gold từng chủ đề, dashboard, câu hỏi chatbot, OpenMetadata |
 | [06-nguon-du-lieu.md](06-nguon-du-lieu.md) | Danh mục nguồn: link, dung lượng, cách lấy, phạm vi dùng |
-| [schemas/](schemas/) | JSON Schema message Kafka |
+| [07-hop-dong-generator.md](07-hop-dong-generator.md) | **Cho người viết generator**: đầu ra, message mẫu, quy tắc, cách kiểm, kết nối |
+| [schemas/](schemas/), [mau/](mau/) | JSON Schema, DDL `shop`; message mẫu |
 
 ## 6. Lộ trình
 

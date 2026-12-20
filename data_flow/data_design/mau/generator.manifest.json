@@ -1,0 +1,59 @@
+{
+  "run_id": "live-20261221T13",
+  "mode": "live-shop",
+  "markets": [
+    "VN",
+    "US"
+  ],
+  "seed": 42,
+  "window": null,
+  "started_at": "2026-12-21T13:00:00Z",
+  "ended_at": "2026-12-21T14:00:00Z",
+  "counts": {
+    "events_sent": 18240,
+    "sessions": 1790,
+    "purchases": 41,
+    "orders": 40,
+    "tickets": 6
+  },
+  "injected": [
+    {
+      "scenario": "S-DUP",
+      "n": 1,
+      "event_ids": [
+        "80583ab2-61f8-5339-b08b-3d9b5a5b1909"
+      ]
+    },
+    {
+      "scenario": "S-NOID",
+      "n": 2
+    },
+    {
+      "scenario": "S-ORPHAN",
+      "n": 1,
+      "event_ids": [
+        "e2901b9f-b8fa-5037-b7d3-07ccfbddc6a6"
+      ]
+    },
+    {
+      "scenario": "S-BOT",
+      "n": 1,
+      "session_ids": [
+        "700000001.1766300000.1766325600"
+      ]
+    }
+  ],
+  "ticket_labels": [
+    {
+      "ticket_id": "VN-T-000012",
+      "intent": "track_order",
+      "order_id": "VN-2026-000123"
+    },
+    {
+      "ticket_id": "VN-T-000013",
+      "intent": "get_refund",
+      "order_id": null
+    }
+  ],
+  "schema_version": 1
+}

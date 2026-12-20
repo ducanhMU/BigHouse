@@ -18,5 +18,6 @@
 Khoá ký JWT riêng ở `secrets/om_*.der`; `OM_FERNET_KEY` mã hoá mật khẩu nguồn trong DB — **sao lưu cùng `.env`**.
 
 ## Mở rộng
-- **Thêm nguồn DB để gắn tag điều khiển ingestion:** UI → Settings → Services → Databases → Add (dùng tài khoản **chỉ đọc** ở nguồn). Chỉ bật Metadata ingestion; **không** bật Profiler/Data Quality lên DB nguồn production.
-- **Bot cho NiFi / chatbot:** UI → Settings → Bots → tạo bot, gán role (NiFi: đọc; chatbot: Data Consumer), lấy JWT token.
+- **Thêm nguồn DB để gắn tag điều khiển ingestion:** thêm vào `data_flow/ingestion/openmetadata/dang_ky_nguon.py` rồi chạy (dùng tài khoản **chỉ đọc** `nifi_src`). Chỉ bật Metadata ingestion; **không** bật Profiler/Data Quality lên DB nguồn production.
+- **Bot cho NiFi / chatbot:** `python3 infra/openmetadata/tao_bot.py` tạo `nifi-bot`, `serving-catalog-bot` (chỉ đọc) và ghi token vào `.env`.
+- **Mô tả + lineage cho chatbot:** `python3 infra/openmetadata/lam_giau_catalog.py` (quét lakehouse, đọc kết quả dbt từ `s3://warehouse/dbt-artifacts/`, nối lineage nguồn → bronze → silver).

@@ -13,3 +13,16 @@ topics:
       - {name: status, type: string}
       - {name: amount, type: double}
       - {name: event_ts, type: string, note: "ISO-8601 UTC"}
+  # Message mẫu + quy tắc: data_flow/data_design/07-hop-dong-generator.md
+  - name: web.ga4.events
+    partitions: 6
+    retention_hours: 72
+    key: user_pseudo_id
+    format: json
+    schema_file: data_flow/data_design/schemas/web.ga4.events.v1.json
+  - name: shop.oms.order_status
+    partitions: 3
+    retention_hours: 72
+    key: order_id
+    format: json
+    schema_file: data_flow/data_design/schemas/shop.oms.order_status.v1.json
