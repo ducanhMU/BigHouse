@@ -9,7 +9,7 @@ Mọi luồng dồn về một "đuôi" giống nhau, điều khiển bằng thu
     table_key       khoá trong ingest_checkpoint (landing/<đường dẫn file> hoặc <nguồn>.<schema>.<bảng>)
     target_table    tên bảng trong schema bronze
     avro.schema     schema bản ghi (mọi cột là chuỗi)
-    mode            FILE | FULL | INCREMENTAL
+    mode            FILE | FULL | INCREMENTAL | STREAM
     batch_id, started_at, row_count
     checkpoint_moi  mốc mới (etag của file / giá trị lớn nhất của cột tăng dần); rỗng với FULL
 """
@@ -86,11 +86,19 @@ def tao_bang(ten, cot, mo_ta):
     mo_ta = mo_ta.replace("'", "''")
     trino_chay(f"CREATE TABLE IF NOT EXISTS iceberg.bronze.{ten} ({ddl}) COMMENT '{mo_ta}' "
                f"WITH (partitioning = ARRAY['truncate(_ingest_ts, 10)'])")
-    print(f"  OK  bảng iceberg.bronze.{ten} ({len(cot)} cột)")
+    # Bảng đã có từ trước mà thiếu cột: NiFi vẫn ghi thành công nhưng BỎ MẤT cột đó, không báo gì ⇒ thêm ngay.
+    co = set(re.findall(r'"([^"]+)"', trino_chay(
+        f"SELECT column_name FROM iceberg.information_schema.columns WHERE table_schema = 'bronze' AND table_name = '{ten}'")))
+    thieu = [c for c in cot if c not in co]
+    for c in thieu:
+        trino_chay(f'ALTER TABLE iceberg.bronze.{ten} ADD COLUMN "{c}" varchar')
+    print(f"  OK  bảng iceberg.bronze.{ten} ({len(cot)} cột)" + (f", vừa thêm: {', '.join(thieu)}" if thieu else ""))
 
 
 class Flow:
     """Một process group. Tìm thuộc tính theo tên gần đúng để chịu được khác biệt nhãn giữa các bản NiFi 2.x."""
+
+    co_nap_lai = "--tao-lai"
 
     def __init__(self, ten):
         self.ten = ten
@@ -194,6 +202,11 @@ class Flow:
         return self.nf.call("PUT", f"/processors/{p['id']}", {
             "revision": cur["revision"], "component": {"id": p["id"], "config": cfg}})
 
+    def _tu_ket_thuc(self, p, *rels):
+        cur = self.nf.call("GET", f"/processors/{p['id']}")
+        self.nf.call("PUT", f"/processors/{p['id']}", {"revision": cur["revision"], "component": {
+            "id": p["id"], "config": {"autoTerminatedRelationships": list(rels)}}})
+
     def noi(self, a, b, *rels):
         return self.nf.connect(self.pg, a, b, rels)
 
@@ -241,8 +254,10 @@ class Flow:
         sys.exit(f"Không bật được controller service: {loi}")
 
     # ---- đuôi chung
-    def duoi(self, x, y, db_trino=None):
-        """Trả về (Ghi bronze = đầu vào, ký sổ FAILED = nơi nhận nhánh lỗi của phần đầu, ký sổ SUCCESS = khi không có dòng nào)."""
+    def duoi(self, x, y, db_trino=None, bao_airflow=True, nap_lai=False):
+        """Trả về (Ghi bronze = đầu vào, ký sổ FAILED = nơi nhận nhánh lỗi của phần đầu, ký sổ SUCCESS = khi không có dòng nào).
+
+        nap_lai=True (Kafka: nguồn không đọc lại được): bật hàng đợi LỖI là lô quay lại đúng bước đã hỏng."""
         ghi = self.proc(f"{PKG}.processors.iceberg.PutIcebergRecord", "Ghi bronze", {
             "Iceberg Catalog": self.catalog, "Iceberg Writer": self.parquet, "Record Reader": self.doc_json,
             "Namespace": "bronze", "Table Name": "${target_table}"}, retry=("failure",), x=x, y=y)
@@ -263,7 +278,7 @@ class Flow:
 
         ok_u, ok_s = so("SUCCESS", "SUCCESS", "${canh_bao}", y)
         hong_u, hong_s = so("FAILED", "FAILED", "${buoc_loi:replaceEmpty('Ghi bronze')} — xem bulletin/hàng đợi LỖI trong NiFi", y + 260)
-        loi = self.proc("LogAttribute", LOI, auto=("success",), x=x + 1440, y=y + 260,
+        loi = self.proc("LogAttribute", LOI, auto=() if nap_lai else ("success",), x=x + 1440, y=y + 260,
                         ghi_chu="Cố ý để DỪNG. FlowFile lỗi nằm ở hàng đợi phía trước: List queue để xem, sửa xong thì nối lại.")
         if db_trino:
             la_full = self.proc("RouteOnAttribute", "FULL?", dong={"full": "${mode:equals('FULL')}"}, x=x, y=y + 130)
@@ -284,7 +299,17 @@ class Flow:
             self.noi(ghi, ok_u, "success")
         self.noi(ghi, hong_u, "failure")
         self.noi(hong_s, loi, "success", "failure", "retry")
-        self.noi(ok_s, loi, "failure", "retry")
+        if nap_lai:
+            loi_so = self.proc("LogAttribute", "LỖI ký sổ — bronze đã ghi đủ", x=x + 1440, y=y + 130,
+                               ghi_chu="Cố ý để DỪNG. Chỉ ký lại sổ, không ghi bronze lần nữa.")
+            self.noi(ok_s, loi_so, "failure", "retry")
+            self.noi(loi_so, ok_u, "success")
+            self.noi(loi, ghi, "success")
+        else:
+            self.noi(ok_s, loi, "failure", "retry")
+        if not bao_airflow:
+            self._tu_ket_thuc(ok_s, "success")
+            return ghi, hong_u, ok_u
 
         # --- báo Airflow: lấy token -> tìm id của Asset -> phát event. Asset chưa có DAG nào dùng thì bỏ qua.
         yy = y + 560
@@ -379,4 +404,4 @@ class Flow:
         for m in self.bulletins():
             print("   -", m)
         sys.exit(f"Xem chi tiết: NiFi (https://localhost:8444/nifi) → {self.ten} → chuột phải hàng đợi trước 'LỖI …' → "
-                 f"List queue.\nSửa nguyên nhân xong thì chạy lại lệnh này kèm --tao-lai: phần lỗi sẽ được nạp lại.")
+                 f"List queue.\nSửa nguyên nhân xong thì chạy lại lệnh này kèm {self.co_nap_lai}: phần lỗi sẽ được nạp lại.")

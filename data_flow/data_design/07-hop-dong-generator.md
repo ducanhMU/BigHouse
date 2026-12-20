@@ -19,7 +19,7 @@ Mã trong file mẫu là mã minh hoạ, không có trong dữ liệu thật.
 ## 2. Quy tắc schema không tự kiểm được
 
 **Sự kiện GA4**
-1. Key Kafka = `user_pseudo_id`; value là một JSON UTF-8. `user_pseudo_id` dạng `<số ngẫu nhiên>.<epoch giây lần đầu ghé>`.
+1. Key Kafka = `user_pseudo_id`; value là một JSON UTF-8, không gửi message rỗng. `user_pseudo_id` dạng `<số ngẫu nhiên>.<epoch giây lần đầu ghé>`.
 2. `ga_session_id` = epoch **giây** lúc bắt đầu phiên, đặt ở `int_value`, giống nhau ở mọi sự kiện của phiên. Mỗi phần tử `event_params` chỉ điền **một** trong `string_value` / `int_value` / `double_value`.
 3. `event_timestamp` (micro giây) và `event_ts` là **cùng một thời điểm**. `event_ts` mang offset của thị trường (BR tháng 11/2017 là `-02:00`, giờ mùa hè).
 4. `sent_ts` luôn là đồng hồ thật, UTC. Replay thêm `sent_sim_ts` (đồng hồ mô phỏng); live bỏ trường này. Silver tính trễ bằng `coalesce(sent_sim_ts, sent_ts) − event_ts`.

@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "infra", "openmetadata"))
 from om_api import Om, q  # noqa: E402
 
 PG_NAME = "bronze__db_openmetadata"
-KET_NOI = ["src-olist-db"]      # DB nguồn trong PostgreSQL, đọc bằng user nifi_src. Thêm nguồn: thêm tên, chạy --tao-lai
+KET_NOI = ["src-olist-db", "src-shop-db"]      # DB nguồn trong PostgreSQL, đọc bằng user nifi_src. Thêm nguồn: thêm tên, chạy --tao-lai
 LICH = "0 30 3 * * ?"
 TRUY_VAN = "/search/query?q=" + q('tags.tagFQN:"Ingest.Daily"') + "&index=table_search_index&size=1000"
 

@@ -149,12 +149,15 @@ Ba mốc thời gian: `event_ts` (sự kiện xảy ra, theo đồng hồ của 
 
 `event_id`, `order_id`, `market`, `status`, `previous_status`, `event_ts`, `sent_ts`. Chỉ chế độ live (đơn `shop`); BR/UK đã có mốc thời gian trong bảng đơn.
 
-## 4. Bronze (NiFi `ConsumeKafkaRecord` → `MergeRecord` → `PutIcebergRecord`)
+## 4. Bronze (NiFi `ConsumeKafka` → gom lô → `PutIcebergRecord`)
+
+Đã làm: `data_flow/ingestion/nifi_flows/kafka_stream.py`, vận hành ở [docs/huong-dan/nap-bronze.md](../../docs/huong-dan/nap-bronze.md).
 
 - **`bronze.web__ga4_events`**: cột cấp 1 (`event_id`, `event_name`, `event_ts`, `market`, `user_pseudo_id`, `user_id`, `schema_version`) để lọc; `event_params`, `device`, `geo`, `traffic_source`, `ecommerce`, `items` giữ **dạng chuỗi JSON**; cộng `_raw`, `_kafka_*`, cột kỹ thuật. Trường lạ hay sai kiểu không làm hỏng việc ghi bronze.
-- **`bronze.shop__order_status_events`**: trường §3.2 + cột kỹ thuật.
+- **`bronze.shop__order_status_events`**: trường §3.2 + `_raw`, `_kafka_*`, cột kỹ thuật.
+- Mọi cột là chuỗi. Message không phải JSON vẫn vào bronze, chỉ có `_raw` và `_kafka_*` (silver cách ly theo R-EVT-01).
 
-Offset chỉ commit sau khi ghi Iceberg thành công; gộp lô 1–5 phút để tránh file nhỏ.
+Gộp lô 5 phút để tránh file nhỏ. Offset commit khi NiFi đã lưu message xuống đĩa (khác bản thiết kế đầu: commit sau khi ghi Iceberg; NiFi không hỗ trợ). Lô ghi hỏng nằm ở hàng đợi LỖI của NiFi và nạp lại được; `--kiem` đối chiếu từng offset nên thấy ngay nếu thiếu hay lặp.
 
 ## 5. Kịch bản chèn lỗi có kiểm soát
 

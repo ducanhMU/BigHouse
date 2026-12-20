@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Luồng file: bucket landing → NiFi → bronze (ECB, UCI, Bitext, Amazon). Thiết kế: data_design/01 §2–3, 03 §1–2.
+"""Luồng file: bucket landing → NiFi → bronze (ECB, UCI, Bitext, Amazon, ticket, manifest). Thiết kế: data_design/01 §2–3, 03 §1–2.
 
 Chạy trên server, quyền root, trong /opt/lakehouse:
     python3 data_flow/ingestion/nifi_flows/file_landing.py ecb uci          # dựng luồng (nếu chưa có) + nạp 2 nguồn
     python3 data_flow/ingestion/nifi_flows/file_landing.py bitext meta
     python3 data_flow/ingestion/nifi_flows/file_landing.py reviews          # lâu nhất
+    python3 data_flow/ingestion/nifi_flows/file_landing.py tickets manifest # generator ghi; chưa có file cũng bật được
     python3 data_flow/ingestion/nifi_flows/file_landing.py --kiem           # chỉ đối chiếu, không nạp gì
     python3 data_flow/ingestion/nifi_flows/file_landing.py --tao-lai ecb    # dựng lại luồng (không nạp trùng file cũ)
 
@@ -58,13 +59,15 @@ def ff = session.get()
 if (!ff) return
 try {
   boolean raw = ff.getAttribute('them_raw') == 'true'
+  boolean caFile = ff.getAttribute('ca_file') == 'true'     // một file = một JSON (có thể xuống dòng)
   def js = new JsonSlurper()
   def gen = new JsonGenerator.Options().disableUnicodeEscaping().build()
   ff = session.write(ff, { i, o ->
     def r = new BufferedReader(new InputStreamReader(i, 'UTF-8'), 1 << 16)
     def w = new BufferedWriter(new OutputStreamWriter(o, 'UTF-8'), 1 << 16)
     String ln
-    while ((ln = r.readLine()) != null) {
+    def dong = caFile ? [r.text].iterator() : null
+    while ((ln = caFile ? (dong.hasNext() ? dong.next() : null) : r.readLine()) != null) {
       if (!ln.trim()) continue
       def d = new LinkedHashMap(js.parseText(ln))
       d.each { k, v -> if (v instanceof List || v instanceof Map) d[k] = gen.toJson(v) }
@@ -103,6 +106,16 @@ NGUON = {
         cot=["rating", "title", "text", "images", "asin", "parent_asin", "user_id", "timestamp", "helpful_vote",
              "verified_purchase"],
         mo_ta="Amazon Reviews 2023 - review; images giữ dạng chuỗi JSON, timestamp = epoch mili giây"),
+    # Hai nguồn do generator ghi (data_design/07): chưa có file thì luồng cứ quét chờ
+    "tickets": dict(
+        bang="support__tickets", prefix="support/tickets/", loai="json", dong=None, cho_trong=True,
+        cot=["ticket_id", "market", "customer_id", "channel", "created_at", "text", "_raw"],
+        mo_ta="Ticket CSKH của khách shop (VN, US), câu lấy từ Bitext"),
+    "manifest": dict(
+        bang="generator__manifest", prefix="generator/manifest/", loai="json", dong=None, cho_trong=True, ca_file=True,
+        cot=["run_id", "mode", "markets", "seed", "window", "started_at", "ended_at", "counts", "injected",
+             "ticket_labels", "schema_version", "_raw"],
+        mo_ta="Generator đã chèn lỗi gì, nhãn thật của ticket; 1 dòng = 1 lần chạy, phần lồng nhau là chuỗi JSON"),
 }
 
 
@@ -129,7 +142,8 @@ def dung(f):
     lay = f.proc(f"{PKG}.processors.aws.s3.FetchS3Object", "Lấy file", s3, retry=("failure",), x=960, y=520)
     loai = f.proc("RouteOnAttribute", "Cần xử lý gì trước?", dong={
         "gz": "${nen:equals('gz')}", "csv": "${nen:isEmpty():and(${loai:equals('csv')})}",
-        "ecb": "${nen:isEmpty():and(${target_table:equals('ecb__fx_daily')})}"}, x=960, y=780)
+        "ecb": "${nen:isEmpty():and(${target_table:equals('ecb__fx_daily')})}",
+        "json": "${nen:isEmpty():and(${loai:equals('json')}):and(${target_table:equals('ecb__fx_daily'):not()})}"}, x=960, y=780)
     gz = f.proc(f"{STD}.CompressContent", "Giải nén gz", {"Mode": "decompress", "Compression Format": "gzip"},
                 x=1440, y=780)
     chuoi = f.groovy("Mảng/dict → chuỗi JSON", GROOVY_JSON, x=1920, y=780)
@@ -153,7 +167,8 @@ def dung(f):
             period="5 min", x=0, y=i * 260)
         kb = f.proc(upd, f"Khai báo {ten}", dong={
             "table_key": "landing/${filename}", "target_table": n["bang"], "mode": "FILE", "loai": n["loai"],
-            "nen": "gz" if n.get("gz") else "", "them_raw": str("_raw" in n["cot"]).lower(), "checkpoint_moi": "${s3.etag}",
+            "nen": "gz" if n.get("gz") else "", "them_raw": str("_raw" in n["cot"]).lower(),
+            "ca_file": str(bool(n.get("ca_file"))).lower(), "checkpoint_moi": "${s3.etag}",
             "started_at": "${now():format(\"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'\", 'UTC')}",
             "batch_id": n["bang"] + "-${now():format('yyyyMMddHHmmss', 'UTC')}-${uuid:substring(0, 8)}",
             "avro.schema": schema_chuoi(n["bang"], n["cot"] + TECH_FILE)}, x=480, y=i * 260)
@@ -166,6 +181,7 @@ def dung(f):
     f.noi(loai, gz, "gz")
     f.noi(loai, cot_csv, "csv")
     f.noi(loai, ecb, "ecb")
+    f.noi(loai, chuoi, "json")
     f.noi(loai, hong_dau, "unmatched")
     f.noi(gz, chuoi, "success")
     f.noi(chuoi, cot_json, "success")
@@ -179,11 +195,13 @@ def dung(f):
     f.bat_dich_vu()
 
 
-def file_trong_bucket(prefix):
+def file_trong_bucket(prefix, cho_trong=False):
     code, out = compose("exec", "-T", "object-storage", "sh", "-c",
                         'mc alias set l http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && '
                         f'mc find l/landing/{prefix} 2>/dev/null')
     fs = [ln[len("l/"):] for ln in out.splitlines() if ln.startswith("l/landing/") and not ln.endswith("/")]
+    if not fs and cho_trong:
+        return set()
     if code != 0 or not fs:
         sys.exit(f"Không thấy file nào ở landing/{prefix} (bước đẩy lên landing: data_flow/sources/download/README.md)")
     return set(fs)
@@ -201,7 +219,7 @@ def kiem(ten_nguon):
     hong = 0
     for ten in ten_nguon:
         n = NGUON[ten]
-        fs, nap = file_trong_bucket(n["prefix"]), da_nap(n["bang"])
+        fs, nap = file_trong_bucket(n["prefix"], n.get("cho_trong")), da_nap(n["bang"])
         so = sum(v for k, v in nap.items() if k in fs)
         co_bang = trino_so(f"SELECT count(*) FROM iceberg.information_schema.tables WHERE table_schema = 'bronze' "
                            f"AND table_name = '{n['bang']}'")
@@ -231,7 +249,7 @@ def main():
         sys.exit("Thiếu S3_NIFI_SECRET trong .env — chạy `make env` rồi `docker compose up -d object-storage-init`.")
 
     print("1. Bảng bronze")
-    can = {t: file_trong_bucket(NGUON[t]["prefix"]) for t in chon}
+    can = {t: file_trong_bucket(NGUON[t]["prefix"], NGUON[t].get("cho_trong")) for t in chon}
     for t in chon:
         tao_bang(NGUON[t]["bang"], NGUON[t]["cot"] + TECH_FILE, NGUON[t]["mo_ta"])
 
