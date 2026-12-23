@@ -26,7 +26,7 @@ ENV_FILE = os.environ.get("ENV_FILE", "/opt/lakehouse/.env")
 OLIST = {"customers": 99441, "geolocation": 1000163, "order_items": 112650, "order_payments": 103886,
          "order_reviews": 99224, "orders": 99441, "product_category_name_translation": 71,
          "products": 32951, "sellers": 3095}
-SHOP = {"customers", "products", "orders", "order_lines", "returns"}
+SHOP = {"customers", "products", "orders", "order_lines", "returns", "reviews"}
 UCI_COT = ["Invoice", "StockCode", "Description", "Quantity", "InvoiceDate", "Price", "Customer ID", "Country"]
 UCI_DONG = 1067371
 AMZ_TONG_GOC = 571_000_000   # bộ gốc công bố ~571,5 triệu review; quét được ít hơn = file raw bị cụt
