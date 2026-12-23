@@ -62,7 +62,9 @@ with DAG(
 
     dbt_gold = BashOperator(
         task_id="dbt_gold",
-        bash_command="/opt/dbt-venv/bin/dbt build --select sales ops --project-dir $DBT_PROJECT_DIR",
+        # ops__returns, ops__order_lifecycle cần bảng của UCI/shop: DAG ecom__gold__chu_de build
+        bash_command="/opt/dbt-venv/bin/dbt build --select sales ops --exclude ops__returns ops__order_lifecycle "
+                     "--project-dir $DBT_PROJECT_DIR",
         outlets=GOLD,
     )
 
