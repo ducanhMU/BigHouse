@@ -1,0 +1,48 @@
+version: 2
+models:
+- name: ml__review_training
+  description: 'M1: review Amazon thật, sạch (không R-REV-02/03), nhãn từ rating; split train/valid/test ổn định theo hash.'
+  columns:
+  - name: review_key
+    tests:
+    - unique
+    - not_null
+  - name: label
+    description: negative / neutral / positive
+    tests:
+    - accepted_values:
+        arguments:
+          values:
+          - negative
+          - neutral
+          - positive
+- name: ml__ticket_training
+  description: 'M2: câu khách viết (Bitext) -> intent; split ổn định theo hash.'
+  columns:
+  - name: kb_key
+    tests:
+    - unique
+    - not_null
+- name: ml__category_training
+  description: 'M3: tiêu đề sản phẩm Amazon -> category_l1.'
+  columns:
+  - name: product_key
+    tests:
+    - unique
+    - not_null
+- name: ml__session_features
+  description: 'M5: đặc trưng phiên (không bot), label = converted. Giờ/thứ theo giờ địa phương thị trường.'
+  columns:
+  - name: session_id
+    tests:
+    - unique
+    - not_null
+- name: ml__ticket_intent_eval
+  description: 'M2 trên dữ liệu vận hành: intent dự đoán ↔ nhãn thật từ manifest generator, theo thị trường × ngày.'
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - market
+        - ticket_date
+  columns: []

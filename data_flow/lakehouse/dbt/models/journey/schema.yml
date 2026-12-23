@@ -1,0 +1,49 @@
+version: 2
+models:
+- name: journey__customer_360
+  description: 1 dòng = 1 khách (mọi thị trường). Chỉ số đơn từ sales__orders_wide (đơn hợp lệ), tiền USD theo tỷ giá ngày
+    mua. RFM tính trong từng thị trường, mốc = ngày đặt hàng mới nhất của thị trường.
+  columns:
+  - name: customer_key
+    tests:
+    - unique
+    - not_null
+    description: <source>:<mã khách>
+  - name: rfm_segment
+    description: champions, loyal, new_promising, at_risk, hibernating, need_attention, no_purchase
+  - name: recency_days
+    description: Số ngày từ đơn cuối tới ngày đặt hàng mới nhất của thị trường
+- name: journey__customer_timeline
+  description: '1 dòng = 1 điểm chạm của 1 khách: session, search, purchase, delivered, review, ticket, return. touch_ts UTC;
+    summary là câu mô tả ngắn; attributes map chuỗi.'
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - customer_key
+        - touch_seq
+  columns:
+  - name: touch_type
+    description: Loại điểm chạm
+    tests:
+    - accepted_values:
+        arguments:
+          values:
+          - session
+          - search
+          - purchase
+          - delivered
+          - review
+          - ticket
+          - return
+- name: journey__path_to_purchase
+  description: '1 dòng = 1 đơn hợp lệ có khách: các phiên (không bot) của khách trong 30 ngày trước khi mua; kênh chạm đầu/cuối.'
+  columns:
+  - name: order_key
+    tests:
+    - unique
+    - not_null
+  - name: n_sessions
+    description: Số phiên trong cửa sổ 30 ngày trước khi mua
+    tests:
+    - not_null

@@ -1,0 +1,69 @@
+version: 2
+models:
+- name: cx__review_sentiment
+  description: 1 dòng = 1 review mọi nguồn (Olist pt, shop/Amazon en; Amazon market EXT không có đơn). sentiment_* do mô hình
+    điền ở silver, NULL nếu chưa chạy.
+  columns:
+  - name: review_key
+    tests:
+    - unique
+    - not_null
+  - name: rating
+    description: 1–5
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 1
+          max_value: 5
+  - name: rating_label
+    description: 'Nhãn suy từ rating: 1–2 negative, 3 neutral, 4–5 positive'
+- name: cx__product_sentiment_monthly
+  description: 1 dòng = sản phẩm × tháng review. pct_negative theo nhãn mô hình, chưa có thì theo rating <= 2.
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - product_key
+        - review_month
+  columns:
+  - name: pct_negative
+    description: Tỷ lệ review tiêu cực
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1
+- name: cx__tickets_daily
+  description: 1 dòng = thị trường × ngày tạo ticket (giờ địa phương) × intent dự đoán ('unclassified' nếu chưa có mô hình
+    M2).
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - market
+        - ticket_date
+        - intent
+  columns:
+  - name: pct_linked_order
+    description: Tỷ lệ ticket trích được mã đơn
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1
+- name: cx__late_delivery_impact
+  description: 1 dòng = thị trường × khoảng trễ của đơn đã giao (on_time, 1-3, 4-7, >7 ngày).
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - market
+        - delay_bucket
+  columns:
+  - name: repurchase_rate
+    description: Tỷ lệ đơn mà khách có đơn hợp lệ sau đó
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1

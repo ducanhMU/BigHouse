@@ -17,6 +17,7 @@ with seller_orders as (
     from {{ source('silver', 'ecom__order_items') }} i
     join {{ ref('sales__orders_wide') }} o on o.order_key = i.order_key
     where o.is_valid_sale
+      and i.seller_key is not null      -- UK (UCI) không có người bán; shop thiếu store
     group by 1, 2, 3, 4, 5, 6, 7, 8
 )
 

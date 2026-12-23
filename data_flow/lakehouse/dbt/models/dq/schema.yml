@@ -1,0 +1,42 @@
+version: 2
+models:
+- name: dq__daily
+  description: 1 dòng = ngày nạp (UTC) × nguồn × bảng × rule × action (blocked = cách ly P1, flagged = cờ P2/P3).
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - load_date
+        - source_system
+        - table_name
+        - rule
+        - action
+  columns: []
+- name: dq__injected_vs_detected
+  description: '1 dòng = lần chạy generator × kịch bản lỗi: đã chèn (manifest) ↔ đã về silver ↔ đã bắt. passed NULL khi chưa
+    có bản nào về.'
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - run_id
+        - scenario
+  columns: []
+- name: dq__reconciliation
+  description: 1 dòng = ngày × thị trường × kiểm tra đối soát (purchase có đơn, tiền USD nhất quán, trạng thái shop khớp lịch
+    sử).
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - check_date
+        - market
+        - check_name
+  columns: []
+- name: dq__freshness
+  description: '1 dòng = 1 bảng silver: lần ghi cuối và độ trễ so với mục tiêu (phút).'
+  columns:
+  - name: table_name
+    tests:
+    - unique
+    - not_null

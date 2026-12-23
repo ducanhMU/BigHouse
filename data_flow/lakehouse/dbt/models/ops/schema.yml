@@ -53,3 +53,26 @@ models:
               arguments:
                 min_value: 1
                 max_value: 5
+
+  - name: ops__order_lifecycle
+    description: '1 dòng = 1 đơn Olist/shop: mốc đầu mỗi trạng thái (UTC) và số giờ ở mỗi trạng thái, từ ecom__order_status_history.'
+    columns:
+    - name: order_key
+      tests:
+      - unique
+      - not_null
+    - name: status_matches_order
+      description: Trạng thái cuối trong lịch sử = ecom__orders.status (R-OSE-02); NULL nếu đơn shop mới cập nhật < 24 giờ
+  - name: ops__returns
+    description: 1 dòng = thị trường × danh mục cấp 1 × tháng trả (giờ địa phương). Tiền local theo currency, USD theo tỷ giá
+      ngày trả.
+    tests:
+    - ecom_unique_combination:
+        arguments:
+          columns:
+          - market
+          - category_l1
+          - return_month
+    columns:
+    - name: top_reason
+      description: Lý do trả phổ biến nhất (chỉ shop có lý do)

@@ -1,0 +1,21 @@
+version: 2
+models:
+- name: search__product_documents
+  description: '1 dòng = 1 sản phẩm có tên: doc_text để nhúng vector (pgvector) cho tìm kiếm ngữ nghĩa; doc_hash đổi khi nội
+    dung đổi. price_usd: giá niêm yết (Amazon) hoặc giá trung vị quy USD (UCI).'
+  columns:
+  - name: product_key
+    tests:
+    - unique
+    - not_null
+  - name: doc_text
+    description: Tiêu đề | thương hiệu | danh mục | đặc điểm | mô tả rút gọn | tóm tắt review
+    tests:
+    - not_null
+- name: search__support_kb
+  description: '1 dòng = 1 intent CSKH (Bitext): câu hỏi mẫu và câu trả lời mẫu cho chatbot.'
+  columns:
+  - name: intent
+    tests:
+    - unique
+    - not_null

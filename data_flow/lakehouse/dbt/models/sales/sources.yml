@@ -6,15 +6,15 @@ sources:
     schema: "{{ 'silver' if target.name == 'prod' else target.schema }}"
     tables:
       - name: ecom__orders
-        description: "1 dòng = 1 đơn, mọi thị trường. Hiện có Olist (BR)."
+        description: "1 dòng = 1 đơn, mọi thị trường (Olist BR, UCI UK, shop VN/US)."
       - name: ecom__order_items
         description: "1 dòng = 1 dòng hàng."
       - name: ecom__payments
         description: "1 dòng = 1 lần thanh toán."
       - name: ecom__reviews
-        description: "1 dòng = 1 review (Olist: review gắn với đơn)."
+        description: "1 dòng = 1 review: Olist (gắn đơn), shop (gắn đơn, synthetic), Amazon (market EXT, không có đơn)."
       - name: ecom__customers
-        description: "1 dòng = 1 khách (Olist: người mua thật customer_unique_id)."
+        description: "1 dòng = 1 khách (Olist: người mua thật customer_unique_id; UCI: khách vãng lai guest-<Invoice>)."
       - name: ecom__sellers
         description: "1 dòng = 1 người bán."
       - name: ecom__products
@@ -23,3 +23,29 @@ sources:
         description: "Danh mục nguồn -> danh mục chung 2 cấp."
       - name: ecom__geolocation
         description: "1 dòng = 1 zip BR (toạ độ trung vị, tên phổ biến nhất)."
+      - name: ecom__returns
+        description: "1 dòng = 1 dòng trả hàng (UCI hoá đơn C, shop returns)."
+      - name: ecom__order_status_history
+        description: "1 dòng = 1 lần đổi trạng thái đơn (shop từ Kafka; Olist/UCI suy từ mốc thời gian)."
+      - name: ecom__fx_rates
+        description: "Tỷ giá về USD theo ngày (ECB + seed VND), đủ mọi ngày."
+      - name: ecom__events
+        description: "1 dòng = 1 sự kiện GA4 (đã khử trùng PR-12)."
+      - name: ecom__event_items
+        description: "1 dòng = 1 sản phẩm trong 1 sự kiện."
+      - name: ecom__event_receipts
+        description: "1 dòng = 1 message Kafka hợp lệ (topic, partition, offset) -> event_id; đếm bản trùng S-DUP."
+      - name: ecom__sessions
+        description: "1 dòng = 1 phiên (user_pseudo_id.ga_session_id); is_bot theo R-SES-01."
+      - name: ecom__support_tickets
+        description: "1 dòng = 1 ticket CSKH của khách shop."
+      - name: ecom__support_kb
+        description: "Câu hỏi mẫu + câu trả lời mẫu theo intent (Bitext)."
+      - name: ecom__generator_runs
+        description: "1 dòng = 1 lần chạy generator (manifest)."
+      - name: ecom__generator_injected
+        description: "1 dòng = 1 kịch bản lỗi đã chèn trong 1 lần chạy (S-DUP, S-NOID…), kèm danh sách event_id/session_id."
+      - name: ecom__generator_ticket_labels
+        description: "Nhãn intent thật của ticket (chỉ dùng đo mô hình, không đưa vào silver ticket)."
+      - name: ecom__rejected
+        description: "Bản ghi bronze bị cách ly (P1), mọi nguồn."

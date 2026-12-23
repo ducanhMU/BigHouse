@@ -1,0 +1,74 @@
+version: 2
+models:
+- name: funnel__daily
+  description: 1 dòng = thị trường × ngày phiên (giờ địa phương) × nguồn × kênh × thiết bị. Bỏ phiên bot. Tỷ lệ là số thập
+    phân 0–1; doanh thu USD.
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - market
+        - session_date
+        - traffic_source
+        - traffic_medium
+        - device_category
+  columns:
+  - name: conversion_rate
+    description: Số phiên có mua / số phiên
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1
+  - name: n_sessions
+    description: Số phiên (không bot)
+    tests:
+    - not_null
+  - name: purchase_value_usd
+    description: Tổng ecommerce.value của sự kiện purchase trong phiên, USD theo tỷ giá ngày sự kiện
+- name: funnel__product
+  description: '1 dòng = thị trường × sản phẩm × tháng sự kiện. Lượt xem/giỏ/mua từ ecom__event_items, bỏ phiên bot. is_high_view_low_buy:
+    lượt xem >= p75 và xem->mua <= p25 trong thị trường × tháng.'
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - market
+        - product_key
+        - event_month
+  columns:
+  - name: view_to_purchase_rate
+    description: Phiên mua sản phẩm / phiên xem sản phẩm
+  - name: cart_abandon_rate
+    description: 1 − phiên mua / phiên thêm giỏ
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1
+- name: funnel__search_terms
+  description: 1 dòng = thị trường × từ khoá chuẩn hoá (chữ thường, bỏ dấu) × tuần. Bỏ phiên bot.
+  tests:
+  - ecom_unique_combination:
+      arguments:
+        columns:
+        - market
+        - search_term_norm
+        - search_week
+  columns:
+  - name: pct_zero_results
+    description: Tỷ lệ lượt tìm có n_results = 0
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1
+  - name: pct_sessions_converted
+    description: Tỷ lệ phiên có tìm từ khoá này và có mua
+    tests:
+    - ecom_between:
+        arguments:
+          min_value: 0
+          max_value: 1
+  - name: top_category_viewed
+    description: Danh mục cấp 1 được xem nhiều nhất sau lượt tìm, trong cùng phiên
