@@ -14,7 +14,8 @@ lakehouse:
       cert: false
       database: iceberg
       schema: gold
-      threads: 4
+      # 2 luồng: 4 query gold nặng song song làm Trino hết heap (23/12/2026)
+      threads: 2
     dev:
       type: trino
       method: ldap

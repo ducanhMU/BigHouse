@@ -216,7 +216,7 @@ Mọi service chỉ đọc storage qua biến chung `S3_ENDPOINT` (`http://objec
 
 ## 8. Trino — engine truy vấn
 
-- 1 node (coordinator kiêm worker). `-Xmx3G`, `query.max-memory-per-node=1.5GB`, `cpus: 3`.
+- 1 node (coordinator kiêm worker). `-Xmx6G`, `query.max-memory-per-node=2GB` (3G cũ hết heap khi dbt gold chạy 4 luồng), `cpus: 3`.
 - Catalog:
   - `iceberg`: REST → `http://lakekeeper:8181/catalog`, warehouse `lakehouse`, vended credentials, `fs.native-s3.enabled`, endpoint `${S3_ENDPOINT}`, path-style.
   - `tpch`: dữ liệu mẫu cho bài kiểm.
@@ -344,14 +344,14 @@ Kèm datasource ES để xem log trong Grafana Explore.
 | Nhóm | Trần RAM |
 |---|---|
 | Lưu trữ (postgres 2, redis 0,25, object storage 1, lakekeeper 0,5) | ~4 GB |
-| Trino | 4 GB |
+| Trino | 8 GB |
 | Spark (master 0,5, worker 5, history 0,5) | 6 GB |
 | Ingest (kafka 1,5, kafka-ui 0,5, nifi 3) | 5 GB |
 | Airflow (scheduler 3 vì chứa driver Spark, 3 service còn lại 0,75 mỗi cái) | ~5 GB |
 | Superset | 1,5 GB |
 | Catalog (ES 2,5, OM 2, OM ingestion 2) | 6,5 GB |
 | Giám sát (prometheus 1, grafana 0,5, filebeat 0,25, exporters ~0,5) | ~2,5 GB |
-| **Tổng trần** | **~35 GB / 43 GB** |
+| **Tổng trần** | **~39 GB / 43 GB** |
 
 Mức dùng thực tế dự kiến 20–26 GB. Sau khi chạy một tuần, mình chỉnh lại các trần này theo số liệu trong Grafana.
 
