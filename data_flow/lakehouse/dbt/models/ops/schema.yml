@@ -1,78 +1,187 @@
 version: 2
 models:
   - name: ops__delivery_sla
-    description: "1 dòng = 1 thị trường × 1 vùng (bang của khách) × 1 tháng đặt hàng. Chỉ đơn đã giao có số ngày giao hợp lệ. Ngày giao tính từ purchase_ts đến delivered_ts (UTC)."
+    description: 1 dòng = 1 thị trường × 1 vùng (bang của khách) × 1 tháng đặt hàng. Chỉ đơn đã giao có số ngày giao hợp lệ. Ngày giao tính từ purchase_ts đến delivered_ts (UTC).
     tests:
       - ecom_unique_combination:
           arguments:
-            columns: [market, region, order_month]
+            columns:
+              - market
+              - region
+              - order_month
     columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: region
+        description: Vùng của khách
+      - name: order_month
+        description: Tháng đặt đơn
       - name: n_delivered
+        description: Số đơn đã giao
         tests:
           - not_null
           - ecom_min_value:
               arguments:
                 min_value: 0
                 strict: true
+      - name: avg_delivery_days
+        description: Số ngày giao trung bình
+        tests:
+          - ecom_min_value:
+              arguments:
+                min_value: 0
+      - name: p90_delivery_days
+        description: 90 % đơn giao trong số ngày này
+      - name: n_late
+        description: Số đơn giao sau ngày hẹn
       - name: pct_late
+        description: Tỷ lệ đơn giao trễ trên đơn đã giao (0–1)
         tests:
           - ecom_between:
               arguments:
                 min_value: 0
                 max_value: 1
-      - name: avg_delivery_days
-        tests:
-          - ecom_min_value:
-              arguments:
-                min_value: 0
-
+      - name: avg_delay_days_late
+        description: Số ngày trễ trung bình của các đơn trễ
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
   - name: ops__seller_scorecard
-    description: "1 dòng = 1 người bán × 1 tháng đặt hàng. Chỉ đơn hợp lệ. Tiền theo currency của thị trường và USD."
+    description: 1 dòng = 1 người bán × 1 tháng đặt hàng. Chỉ đơn hợp lệ. Tiền theo currency của thị trường và USD.
     tests:
       - ecom_unique_combination:
           arguments:
-            columns: [seller_key, order_month]
+            columns:
+              - seller_key
+              - order_month
     columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
       - name: seller_key
-        tests: [not_null]
+        description: Khoá người bán dạng <source_system>:<mã người bán>
+        tests:
+          - not_null
+      - name: order_month
+        description: Tháng đặt đơn
+      - name: seller_region
+        description: Vùng của người bán
+      - name: seller_city
+        description: Thành phố của người bán
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
       - name: n_orders
+        description: Số đơn
         tests:
           - ecom_min_value:
               arguments:
                 min_value: 0
                 strict: true
+      - name: n_units
+        description: Số đơn vị sản phẩm (cộng quantity)
+      - name: items_value_local
+        description: Giá trị hàng (giá × số lượng), tiền local
+      - name: items_value_usd
+        description: Giá trị hàng quy USD
+      - name: n_delivered
+        description: Số đơn đã giao
+      - name: n_late
+        description: Số đơn giao sau ngày hẹn
       - name: pct_late
+        description: Tỷ lệ đơn giao trễ trên đơn đã giao (0–1)
         tests:
           - ecom_between:
               arguments:
                 min_value: 0
                 max_value: 1
       - name: avg_review_rating
+        description: Số sao review trung bình
         tests:
           - ecom_between:
               arguments:
                 min_value: 1
                 max_value: 5
-
+      - name: n_reviewed_orders
+        description: Số đơn có review
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
   - name: ops__order_lifecycle
     description: '1 dòng = 1 đơn Olist/shop: mốc đầu mỗi trạng thái (UTC) và số giờ ở mỗi trạng thái, từ ecom__order_status_history.'
     columns:
-    - name: order_key
-      tests:
-      - unique
-      - not_null
-    - name: status_matches_order
-      description: Trạng thái cuối trong lịch sử = ecom__orders.status (R-OSE-02); NULL nếu đơn shop mới cập nhật < 24 giờ
+      - name: order_key
+        description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+        tests:
+          - unique
+          - not_null
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: source_system
+        description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+      - name: placed_ts
+        description: Lúc vào trạng thái placed (UTC)
+      - name: paid_ts
+        description: Thời điểm thanh toán / duyệt đơn (UTC)
+      - name: shipped_ts
+        description: Thời điểm giao cho vận chuyển (UTC)
+      - name: delivered_ts
+        description: Thời điểm giao tới khách (UTC)
+      - name: canceled_ts
+        description: Thời điểm huỷ đơn (UTC)
+      - name: returned_ts
+        description: Thời điểm trả hàng (UTC)
+      - name: hours_placed
+        description: Số giờ đơn nằm ở trạng thái placed
+      - name: hours_paid
+        description: Số giờ ở trạng thái paid
+      - name: hours_shipped
+        description: Số giờ ở trạng thái shipped (đang vận chuyển)
+      - name: n_status_changes
+        description: Số lần đổi trạng thái
+      - name: last_history_status
+        description: Trạng thái cuối theo lịch sử
+      - name: last_history_ts
+        description: Thời điểm đổi trạng thái cuối
+      - name: has_backward_change
+        description: Có lần đổi trạng thái lùi (luật R-OSE-01)
+      - name: order_status
+        description: Trạng thái trên bảng đơn
+      - name: status_matches_order
+        description: Trạng thái cuối trong lịch sử = ecom__orders.status (R-OSE-02); NULL nếu đơn shop mới cập nhật < 24 giờ
+      - name: purchase_date_local
+        description: Ngày đặt đơn theo giờ địa phương của thị trường
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
   - name: ops__returns
-    description: 1 dòng = thị trường × danh mục cấp 1 × tháng trả (giờ địa phương). Tiền local theo currency, USD theo tỷ giá
-      ngày trả.
+    description: 1 dòng = thị trường × danh mục cấp 1 × tháng trả (giờ địa phương). Tiền local theo currency, USD theo tỷ giá ngày trả.
     tests:
-    - ecom_unique_combination:
-        arguments:
-          columns:
-          - market
-          - category_l1
-          - return_month
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - category_l1
+              - return_month
     columns:
-    - name: top_reason
-      description: Lý do trả phổ biến nhất (chỉ shop có lý do)
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: category_l1
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+      - name: return_month
+        description: Tháng trả hàng
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+      - name: n_return_lines
+        description: Số dòng hàng bị trả
+      - name: n_orders_with_return
+        description: Số đơn có trả hàng
+      - name: n_units_returned
+        description: Số đơn vị bị trả
+      - name: return_value_local
+        description: Giá trị trả, tiền local
+      - name: return_value_usd
+        description: Giá trị trả quy USD
+      - name: n_units_sold
+        description: Số đơn vị bán ra cùng danh mục, cùng tháng
+      - name: unit_return_rate
+        description: Đơn vị trả ÷ đơn vị bán (0–1)
+      - name: top_reason
+        description: Lý do trả phổ biến nhất (chỉ shop có lý do)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

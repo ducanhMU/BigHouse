@@ -1,74 +1,154 @@
 version: 2
 models:
-- name: funnel__daily
-  description: 1 dòng = thị trường × ngày phiên (giờ địa phương) × nguồn × kênh × thiết bị. Bỏ phiên bot. Tỷ lệ là số thập
-    phân 0–1; doanh thu USD.
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - market
-        - session_date
-        - traffic_source
-        - traffic_medium
-        - device_category
-  columns:
-  - name: conversion_rate
-    description: Số phiên có mua / số phiên
+  - name: funnel__daily
+    description: 1 dòng = thị trường × ngày phiên (giờ địa phương) × nguồn × kênh × thiết bị. Bỏ phiên bot. Tỷ lệ là số thập phân 0–1; doanh thu USD.
     tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
-  - name: n_sessions
-    description: Số phiên (không bot)
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - session_date
+              - traffic_source
+              - traffic_medium
+              - device_category
+    columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: session_date
+        description: Ngày của phiên (giờ địa phương)
+      - name: traffic_source
+        description: Nguồn truy cập (google, facebook, (direct)…)
+      - name: traffic_medium
+        description: Kênh truy cập (organic, cpc, social, email, referral, (none))
+      - name: device_category
+        description: 'Loại thiết bị: desktop, mobile, tablet'
+      - name: n_sessions
+        description: Số phiên (không bot)
+        tests:
+          - not_null
+      - name: n_view_item
+        description: Số phiên có xem sản phẩm
+      - name: n_add_to_cart
+        description: Số phiên có thêm giỏ
+      - name: n_checkout
+        description: Số phiên có bắt đầu thanh toán
+      - name: n_payment
+        description: Số phiên có chọn thanh toán
+      - name: n_purchase
+        description: Số phiên có mua
+      - name: pct_view_item
+        description: Phiên xem sản phẩm ÷ tổng phiên
+      - name: pct_view_to_cart
+        description: Phiên thêm giỏ ÷ phiên xem sản phẩm
+      - name: pct_cart_to_checkout
+        description: Phiên bắt đầu thanh toán ÷ phiên thêm giỏ
+      - name: pct_checkout_to_purchase
+        description: Phiên mua ÷ phiên bắt đầu thanh toán
+      - name: conversion_rate
+        description: Số phiên có mua / số phiên
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: purchase_value_usd
+        description: Tổng ecommerce.value của sự kiện purchase trong phiên, USD theo tỷ giá ngày sự kiện
+      - name: avg_duration_s
+        description: Thời lượng phiên trung bình (giây)
+      - name: is_synthetic
+        description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: funnel__product
+    description: '1 dòng = thị trường × sản phẩm × tháng sự kiện. Lượt xem/giỏ/mua từ ecom__event_items, bỏ phiên bot. is_high_view_low_buy: lượt xem >= p75 và xem->mua <= p25 trong thị trường × tháng.'
     tests:
-    - not_null
-  - name: purchase_value_usd
-    description: Tổng ecommerce.value của sự kiện purchase trong phiên, USD theo tỷ giá ngày sự kiện
-- name: funnel__product
-  description: '1 dòng = thị trường × sản phẩm × tháng sự kiện. Lượt xem/giỏ/mua từ ecom__event_items, bỏ phiên bot. is_high_view_low_buy:
-    lượt xem >= p75 và xem->mua <= p25 trong thị trường × tháng.'
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - market
-        - product_key
-        - event_month
-  columns:
-  - name: view_to_purchase_rate
-    description: Phiên mua sản phẩm / phiên xem sản phẩm
-  - name: cart_abandon_rate
-    description: 1 − phiên mua / phiên thêm giỏ
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - product_key
+              - event_month
+    columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+      - name: title
+        description: Tên/tiêu đề
+      - name: category_l1
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+      - name: category_l2
+        description: Danh mục chung cấp 2
+      - name: event_month
+        description: Tháng của sự kiện
+      - name: n_views
+        description: Số lần xem sản phẩm
+      - name: n_view_sessions
+        description: Số phiên có xem
+      - name: n_add_to_cart
+        description: Số lần thêm vào giỏ
+      - name: n_cart_sessions
+        description: Số phiên có thêm giỏ
+      - name: n_remove_from_cart
+        description: Số lần bỏ khỏi giỏ
+      - name: n_purchase_sessions
+        description: Số phiên có mua sản phẩm
+      - name: n_units_purchased
+        description: Số đơn vị đã mua
+      - name: purchase_value_usd
+        description: Giá trị mua quy USD
+      - name: view_to_purchase_rate
+        description: Phiên mua sản phẩm / phiên xem sản phẩm
+      - name: cart_abandon_rate
+        description: 1 − phiên mua / phiên thêm giỏ
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: view_rank
+        description: Hạng theo lượt xem trong thị trường × tháng
+      - name: is_high_view_low_buy
+        description: Xem nhiều (≥ phân vị 75) mà ít mua (tỷ lệ mua ≤ phân vị 25)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: funnel__search_terms
+    description: 1 dòng = thị trường × từ khoá chuẩn hoá (chữ thường, bỏ dấu) × tuần. Bỏ phiên bot.
     tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
-- name: funnel__search_terms
-  description: 1 dòng = thị trường × từ khoá chuẩn hoá (chữ thường, bỏ dấu) × tuần. Bỏ phiên bot.
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - market
-        - search_term_norm
-        - search_week
-  columns:
-  - name: pct_zero_results
-    description: Tỷ lệ lượt tìm có n_results = 0
-    tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
-  - name: pct_sessions_converted
-    description: Tỷ lệ phiên có tìm từ khoá này và có mua
-    tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
-  - name: top_category_viewed
-    description: Danh mục cấp 1 được xem nhiều nhất sau lượt tìm, trong cùng phiên
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - search_term_norm
+              - search_week
+    columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: search_term_norm
+        description: Từ khoá tìm kiếm đã chuẩn hoá (chữ thường, bỏ dấu cách thừa)
+      - name: search_lang
+        description: Ngôn ngữ từ khoá (vi, en, pt)
+      - name: search_week
+        description: Tuần tìm kiếm (thứ Hai đầu tuần)
+      - name: n_searches
+        description: Số lần tìm kiếm
+      - name: n_sessions
+        description: Số phiên có tìm từ khoá này
+      - name: pct_zero_results
+        description: Tỷ lệ lượt tìm có n_results = 0
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: pct_sessions_converted
+        description: Tỷ lệ phiên có tìm từ khoá này và có mua
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: top_category_viewed
+        description: Danh mục cấp 1 được xem nhiều nhất sau lượt tìm, trong cùng phiên
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

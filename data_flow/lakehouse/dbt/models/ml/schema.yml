@@ -1,48 +1,140 @@
 version: 2
 models:
-- name: ml__review_training
-  description: 'M1: review Amazon thật, sạch (không R-REV-02/03), nhãn từ rating; split train/valid/test ổn định theo hash.'
-  columns:
-  - name: review_key
+  - name: ml__review_training
+    description: 'M1: review Amazon thật, sạch (không R-REV-02/03), nhãn từ rating; split train/valid/test ổn định theo hash.'
+    columns:
+      - name: review_key
+        description: Khoá review dạng <source_system>:<mã review>
+        tests:
+          - unique
+          - not_null
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+      - name: language
+        description: Ngôn ngữ văn bản (en, pt, vi)
+      - name: text
+        description: Tiêu đề + nội dung review
+      - name: label
+        description: negative / neutral / positive
+        tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - negative
+                  - neutral
+                  - positive
+      - name: rating
+        description: Số sao 1–5
+      - name: split
+        description: 'Phần dữ liệu: train (80 %), valid (10 %), test (10 %), chia ổn định theo hash của khoá'
+      - name: _src_ts
+        description: _silver_ts của dòng silver nguồn; model incremental dùng để chỉ lấy phần mới
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: ml__ticket_training
+    description: 'M2: câu khách viết (Bitext) -> intent; split ổn định theo hash.'
+    columns:
+      - name: kb_key
+        description: Khoá câu mẫu trong kho tri thức CSKH (Bitext)
+        tests:
+          - unique
+          - not_null
+      - name: text
+        description: Câu hỏi Bitext
+      - name: intent
+        description: Intent đúng (nhãn)
+      - name: intent_group
+        description: 'Nhóm intent (11 nhóm: ORDER, REFUND, DELIVERY…)'
+      - name: split
+        description: 'Phần dữ liệu: train (80 %), valid (10 %), test (10 %), chia ổn định theo hash của khoá'
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: ml__category_training
+    description: 'M3: tiêu đề sản phẩm Amazon -> category_l1.'
+    columns:
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+        tests:
+          - unique
+          - not_null
+      - name: title
+        description: Tên sản phẩm Amazon (đầu vào M3)
+      - name: category_l1
+        description: Danh mục đúng (nhãn)
+      - name: split
+        description: 'Phần dữ liệu: train (80 %), valid (10 %), test (10 %), chia ổn định theo hash của khoá'
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: ml__session_features
+    description: 'M5: đặc trưng phiên (không bot), label = converted. Giờ/thứ theo giờ địa phương thị trường.'
+    columns:
+      - name: session_id
+        description: Mã phiên = user_pseudo_id.ga_session_id
+        tests:
+          - unique
+          - not_null
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: session_date_local
+        description: Ngày của phiên theo giờ địa phương
+      - name: start_hour_local
+        description: Giờ bắt đầu phiên (giờ địa phương, 0–23)
+      - name: start_dow_local
+        description: Thứ trong tuần (1 = thứ Hai)
+      - name: device_category
+        description: 'Loại thiết bị: desktop, mobile, tablet'
+      - name: traffic_source
+        description: Nguồn truy cập (google, facebook, (direct)…)
+      - name: traffic_medium
+        description: Kênh truy cập (organic, cpc, social, email, referral, (none))
+      - name: is_logged_in
+        description: Khách đăng nhập trong phiên
+      - name: is_returning
+        description: Thiết bị đã từng có phiên trước (ga_session_number > 1)
+      - name: duration_s
+        description: Thời lượng phiên (giây)
+      - name: n_events
+        description: Số sự kiện
+      - name: n_page_views
+        description: Số lần xem trang
+      - name: n_searches
+        description: Số lần tìm kiếm
+      - name: n_zero_result_searches
+        description: Số lần tìm kiếm không ra kết quả
+      - name: n_items_viewed
+        description: Số lần xem trang sản phẩm
+      - name: n_distinct_products_viewed
+        description: Số sản phẩm khác nhau đã xem
+      - name: avg_viewed_price_usd
+        description: Giá trung bình các sản phẩm đã xem (USD)
+      - name: n_add_to_cart
+        description: Số lần thêm vào giỏ
+      - name: label
+        description: Phiên có mua (nhãn của M5)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: ml__ticket_intent_eval
+    description: 'M2 trên dữ liệu vận hành: intent dự đoán ↔ nhãn thật từ manifest generator, theo thị trường × ngày.'
     tests:
-    - unique
-    - not_null
-  - name: label
-    description: negative / neutral / positive
-    tests:
-    - accepted_values:
-        arguments:
-          values:
-          - negative
-          - neutral
-          - positive
-- name: ml__ticket_training
-  description: 'M2: câu khách viết (Bitext) -> intent; split ổn định theo hash.'
-  columns:
-  - name: kb_key
-    tests:
-    - unique
-    - not_null
-- name: ml__category_training
-  description: 'M3: tiêu đề sản phẩm Amazon -> category_l1.'
-  columns:
-  - name: product_key
-    tests:
-    - unique
-    - not_null
-- name: ml__session_features
-  description: 'M5: đặc trưng phiên (không bot), label = converted. Giờ/thứ theo giờ địa phương thị trường.'
-  columns:
-  - name: session_id
-    tests:
-    - unique
-    - not_null
-- name: ml__ticket_intent_eval
-  description: 'M2 trên dữ liệu vận hành: intent dự đoán ↔ nhãn thật từ manifest generator, theo thị trường × ngày.'
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - market
-        - ticket_date
-  columns: []
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - ticket_date
+    columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: ticket_date
+        description: Ngày tạo ticket
+      - name: n_tickets
+        description: Số ticket có nhãn thật
+      - name: n_predicted
+        description: Số ticket đã được M2 chấm
+      - name: n_correct
+        description: Số ticket M2 đoán đúng intent
+      - name: accuracy
+        description: Độ chính xác = n_correct ÷ n_predicted
+      - name: intent_model
+        description: Phiên bản M2
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

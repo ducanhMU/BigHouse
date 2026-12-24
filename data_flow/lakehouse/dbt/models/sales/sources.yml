@@ -1,51 +1,985 @@
 version: 2
 sources:
   - name: silver
-    description: "Silver mô hình chung (data_design/01 §5, 03 §3.1). Target prod đọc schema silver; target dev (lh dbt) đọc chính schema dev_<tên>, nơi lh spark-submit ghi silver."
+    description: Silver mô hình chung (data_design/01 §5, 03 §3.1). Target prod đọc schema silver; target dev (lh dbt) đọc chính schema dev_<tên>, nơi lh spark-submit ghi silver.
     database: iceberg
-    schema: "{{ 'silver' if target.name == 'prod' else target.schema }}"
+    schema: '{{ ''silver'' if target.name == ''prod'' else target.schema }}'
     tables:
       - name: ecom__orders
-        description: "1 dòng = 1 đơn, mọi thị trường (Olist BR, UCI UK, shop VN/US)."
+        description: 1 dòng = 1 đơn, mọi thị trường (Olist BR, UCI UK, shop VN/US).
+        columns:
+          - name: order_key
+            description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_order_id
+            description: Mã đơn ở hệ thống nguồn
+          - name: customer_key
+            description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+          - name: source_customer_id
+            description: Mã khách ở hệ thống nguồn
+          - name: status
+            description: 'Trạng thái chung: placed, paid, shipped, delivered, canceled, returned'
+          - name: source_status
+            description: Trạng thái gốc theo nguồn
+          - name: purchase_ts
+            description: Thời điểm đặt đơn (UTC)
+          - name: paid_ts
+            description: Thời điểm thanh toán / duyệt đơn (UTC)
+          - name: shipped_ts
+            description: Thời điểm giao cho vận chuyển (UTC)
+          - name: delivered_ts
+            description: Thời điểm giao tới khách (UTC)
+          - name: canceled_ts
+            description: Thời điểm huỷ đơn (UTC)
+          - name: estimated_delivery_date
+            description: Ngày hẹn giao báo cho khách
+          - name: purchase_date_local
+            description: Ngày đặt đơn theo giờ địa phương của thị trường
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: items_value_local
+            description: Tiền hàng, tiền local
+          - name: freight_value_local
+            description: Phí vận chuyển, tiền local
+          - name: discount_local
+            description: Giảm giá, tiền local
+          - name: order_value_local
+            description: Giá trị đơn = tiền hàng + phí vận chuyển − giảm giá, tiền local
+          - name: order_value_usd
+            description: Giá trị đơn quy USD theo tỷ giá ngày mua
+          - name: payment_method
+            description: Hình thức thanh toán chính (lần trả lớn nhất)
+          - name: n_lines
+            description: Số dòng hàng
+          - name: n_units
+            description: Tổng số đơn vị hàng
+          - name: n_products
+            description: Số sản phẩm khác nhau
+          - name: n_sellers
+            description: Số người bán khác nhau
+          - name: delivery_days
+            description: Số ngày từ đặt tới giao (có phần lẻ)
+          - name: delay_days
+            description: Số ngày giao muộn so với ngày hẹn (âm = sớm)
+          - name: is_late
+            description: Giao sau ngày hẹn
+          - name: is_valid_sale
+            description: 'Đơn được tính doanh thu: không huỷ, không bị luật chặn'
+          - name: has_timestamp_issue
+            description: Thứ tự các mốc thời gian bất thường (ví dụ giao trước khi mua)
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: updated_at
+            description: Thời điểm bản ghi được cập nhật lần cuối ở nguồn (UTC); dùng cho nạp INCREMENTAL
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: items_value_usd
+            description: Tiền hàng quy USD
+          - name: freight_value_usd
+            description: Phí vận chuyển quy USD
+          - name: discount_usd
+            description: Giảm giá quy USD
+          - name: fx_rate_to_usd
+            description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
       - name: ecom__order_items
-        description: "1 dòng = 1 dòng hàng."
+        description: 1 dòng = 1 dòng hàng.
+        columns:
+          - name: order_key
+            description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+          - name: line_no
+            description: Số thứ tự dòng hàng trong đơn (từ 1)
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_order_id
+            description: Mã đơn ở hệ thống nguồn
+          - name: product_key
+            description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+          - name: seller_key
+            description: Khoá người bán dạng <source_system>:<mã người bán>
+          - name: quantity
+            description: 'Số lượng (Olist: mỗi dòng 1 đơn vị)'
+          - name: unit_price_local
+            description: Đơn giá, tiền local
+          - name: line_value_local
+            description: Thành tiền dòng = đơn giá × số lượng, tiền local
+          - name: freight_value_local
+            description: Phí vận chuyển phân bổ cho dòng, tiền local
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: line_value_usd
+            description: Thành tiền dòng quy USD
+          - name: shipping_limit_ts
+            description: Hạn người bán giao cho vận chuyển (Olist, UTC)
+          - name: updated_at
+            description: Thời điểm bản ghi được cập nhật lần cuối ở nguồn (UTC); dùng cho nạp INCREMENTAL
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: unit_price_usd
+            description: Đơn giá quy USD
+          - name: freight_value_usd
+            description: Phí vận chuyển dòng quy USD
+          - name: fx_rate_to_usd
+            description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
       - name: ecom__payments
-        description: "1 dòng = 1 lần thanh toán."
+        description: 1 dòng = 1 lần thanh toán.
+        columns:
+          - name: order_key
+            description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+          - name: payment_seq
+            description: Thứ tự lần thanh toán trong đơn
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_order_id
+            description: Mã đơn ở hệ thống nguồn
+          - name: payment_method
+            description: 'Hình thức chung: credit_card, debit_card, boleto, voucher, cod, e_wallet, paypal, bank_transfer, unknown'
+          - name: source_payment_type
+            description: Hình thức theo nguồn
+          - name: installments
+            description: Số kỳ trả góp (Olist)
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: payment_value_local
+            description: Số tiền thanh toán, tiền local
+          - name: payment_value_usd
+            description: Số tiền thanh toán quy USD
+          - name: updated_at
+            description: Thời điểm bản ghi được cập nhật lần cuối ở nguồn (UTC); dùng cho nạp INCREMENTAL
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: paid_ts
+            description: Thời điểm thanh toán / duyệt đơn (UTC)
+          - name: fx_rate_to_usd
+            description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
       - name: ecom__reviews
-        description: "1 dòng = 1 review: Olist (gắn đơn), shop (gắn đơn, synthetic), Amazon (market EXT, không có đơn)."
+        description: '1 dòng = 1 review: Olist (gắn đơn), shop (gắn đơn, synthetic), Amazon (market EXT, không có đơn).'
+        columns:
+          - name: review_key
+            description: Khoá review dạng <source_system>:<mã review>
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_review_id
+            description: Mã review ở hệ thống nguồn
+          - name: order_key
+            description: 'Đơn được review (Amazon không có đơn: NULL)'
+          - name: product_key
+            description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+          - name: customer_key
+            description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+          - name: rating
+            description: Số sao 1–5
+          - name: title
+            description: Tiêu đề review
+          - name: body
+            description: Nội dung review
+          - name: language
+            description: Ngôn ngữ văn bản (en, pt, vi)
+          - name: created_ts
+            description: Thời điểm tạo (UTC)
+          - name: created_date_local
+            description: Ngày tạo theo giờ địa phương của thị trường
+          - name: answered_ts
+            description: Lúc khách trả lời khảo sát (Olist)
+          - name: helpful_votes
+            description: Số lượt đánh giá 'hữu ích'
+          - name: is_verified_purchase
+            description: Review từ người đã mua (Amazon verified purchase)
+          - name: sentiment_label
+            description: 'Cảm xúc theo nội dung: positive / neutral / negative (M1 hoặc lexicon-pt-v1)'
+          - name: sentiment_score
+            description: Điểm cảm xúc −1 (rất tiêu cực) … 1 (rất tích cực)
+          - name: sentiment_model
+            description: 'Mô hình đã chấm cảm xúc: m1-lr-<phiên bản> (tiếng Anh) hoặc lexicon-pt-v1 (tiếng Bồ Đào Nha)'
+          - name: aspects
+            description: Khía cạnh được nhắc tới trong review — chưa tính, hiện luôn NULL (để dành)
+          - name: is_rating_text_mismatch
+            description: Số sao và nội dung ngược nhau (4–5 sao mà chê, hoặc 1–2 sao mà khen)
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: updated_at
+            description: Thời điểm bản ghi được cập nhật lần cuối ở nguồn (UTC); dùng cho nạp INCREMENTAL
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__customers
-        description: "1 dòng = 1 khách (Olist: người mua thật customer_unique_id; UCI: khách vãng lai guest-<Invoice>)."
+        description: '1 dòng = 1 khách (Olist: người mua thật customer_unique_id; UCI: khách vãng lai guest-<Invoice>).'
+        columns:
+          - name: customer_key
+            description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_customer_id
+            description: Mã khách ở hệ thống nguồn
+          - name: source_customer_ids
+            description: 'Mọi mã khách nguồn gộp vào khách này (Olist: các customer_id theo đơn)'
+          - name: n_source_ids
+            description: Số mã khách nguồn đã gộp
+          - name: country
+            description: Mã quốc gia ISO-3166 alpha-2
+          - name: region
+            description: 'Vùng/bang/tỉnh (BR: bang; VN: tỉnh; UK: không có)'
+          - name: city
+            description: Thành phố
+          - name: zip_code_prefix
+            description: 5 số đầu mã bưu chính (Brazil)
+          - name: lat
+            description: Vĩ độ
+          - name: lng
+            description: Kinh độ
+          - name: first_seen_ts
+            description: Đơn/đăng ký đầu tiên của khách (UTC)
+          - name: is_guest
+            description: 'Khách vãng lai, không có mã (UCI: guest-<số hoá đơn>)'
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: updated_at
+            description: Lần cập nhật cuối ở nguồn (shop) hoặc lúc dựng (UTC)
       - name: ecom__sellers
-        description: "1 dòng = 1 người bán."
+        description: 1 dòng = 1 người bán.
+        columns:
+          - name: seller_key
+            description: Khoá người bán dạng <source_system>:<mã người bán>
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_seller_id
+            description: Mã người bán ở hệ thống nguồn
+          - name: country
+            description: Mã quốc gia ISO-3166 alpha-2
+          - name: region
+            description: 'Vùng/bang/tỉnh (BR: bang; VN: tỉnh; UK: không có)'
+          - name: city
+            description: Thành phố
+          - name: zip_code_prefix
+            description: 5 số đầu mã bưu chính (Brazil)
+          - name: lat
+            description: Vĩ độ
+          - name: lng
+            description: Kinh độ
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: seller_name
+            description: 'Tên người bán (shop: tên cửa hàng Amazon; Olist không có)'
       - name: ecom__products
-        description: "1 dòng = 1 sản phẩm, có danh mục chung category_l1/l2."
+        description: 1 dòng = 1 sản phẩm, có danh mục chung category_l1/l2.
+        columns:
+          - name: product_key
+            description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_product_id
+            description: Mã sản phẩm ở hệ thống nguồn
+          - name: title
+            description: Tên sản phẩm (Olist không có tên)
+          - name: brand
+            description: Thương hiệu
+          - name: main_image_url
+            description: URL ảnh chính của sản phẩm
+          - name: source_category
+            description: 'Danh mục theo hệ thống nguồn (Olist: tên tiếng Bồ Đào Nha; Amazon: main_category)'
+          - name: category_l1
+            description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+          - name: category_l2
+            description: Danh mục chung cấp 2
+          - name: name_length
+            description: Số ký tự tên (Olist)
+          - name: description_length
+            description: Số ký tự mô tả (Olist)
+          - name: photos_qty
+            description: Số ảnh (Olist)
+          - name: weight_g
+            description: Khối lượng (gam)
+          - name: length_cm
+            description: Chiều dài (cm)
+          - name: height_cm
+            description: Chiều cao (cm)
+          - name: width_cm
+            description: Chiều rộng (cm)
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: store
+            description: Cửa hàng trên Amazon
+          - name: mapping_method
+            description: 'Cách gán danh mục chung: manual (bảng ánh xạ, Olist/Amazon), keyword (luật từ khoá, UCI); NULL = chưa gán. M3 chưa được áp'
+          - name: category_path
+            description: Đường dẫn danh mục theo nguồn
+          - name: features_text
+            description: Các đặc điểm nổi bật nối thành một đoạn
+          - name: description_text
+            description: Mô tả sản phẩm nối thành một đoạn
+          - name: attributes
+            description: Thuộc tính chi tiết (kích thước, chất liệu…)
+          - name: list_price_local
+            description: Giá niêm yết, tiền local
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: list_price_usd
+            description: Giá niêm yết USD
+          - name: average_rating
+            description: Số sao trung bình theo Amazon
+          - name: rating_number
+            description: Số lượt đánh giá theo Amazon
+          - name: n_descriptions
+            description: Số mô tả UCI khác nhau gặp cho cùng mã hàng
+          - name: first_seen_ts
+            description: Lần đầu thấy bản ghi trong dữ liệu (UTC)
       - name: ecom__category_map
-        description: "Danh mục nguồn -> danh mục chung 2 cấp."
+        description: Danh mục nguồn -> danh mục chung 2 cấp.
+        columns:
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_category
+            description: 'Danh mục ở nguồn (Olist: tiếng Bồ Đào Nha; UCI: nhóm từ khoá; Amazon: main_category)'
+          - name: category_l1
+            description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+          - name: category_l2
+            description: Danh mục chung cấp 2
+          - name: mapping_method
+            description: 'Cách gán danh mục chung: manual (bảng ánh xạ, Olist/Amazon), keyword (luật từ khoá, UCI); NULL = chưa gán. M3 chưa được áp'
+          - name: mapping_confidence
+            description: Độ tin cậy của việc gán (1 = bảng ánh xạ tay; thấp hơn với luật từ khoá/mô hình)
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: n_products
+            description: Số sản phẩm thuộc danh mục nguồn này
       - name: ecom__geolocation
-        description: "1 dòng = 1 zip BR (toạ độ trung vị, tên phổ biến nhất)."
+        description: 1 dòng = 1 zip BR (toạ độ trung vị, tên phổ biến nhất).
+        columns:
+          - name: zip_code_prefix
+            description: 5 số đầu mã bưu chính (Brazil)
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: country
+            description: Mã quốc gia ISO-3166 alpha-2
+          - name: lat
+            description: Vĩ độ trung vị của các điểm trong mã bưu chính
+          - name: lng
+            description: Kinh độ trung vị
+          - name: city
+            description: Tên thành phố phổ biến nhất trong mã bưu chính
+          - name: state
+            description: Bang
+          - name: n_points
+            description: Số điểm gốc đã gộp
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__returns
-        description: "1 dòng = 1 dòng trả hàng (UCI hoá đơn C, shop returns)."
+        description: 1 dòng = 1 dòng trả hàng (UCI hoá đơn C, shop returns).
+        columns:
+          - name: return_key
+            description: Khoá dòng trả hàng dạng <source_system>:<mã phiếu/hoá đơn huỷ>:<dòng>
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_return_id
+            description: 'Mã phiếu trả ở nguồn (UCI: số hoá đơn huỷ C…)'
+          - name: order_key
+            description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+          - name: product_key
+            description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+          - name: customer_key
+            description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+          - name: quantity
+            description: Số lượng trả
+          - name: returned_ts
+            description: Thời điểm trả hàng (UTC)
+          - name: return_date_local
+            description: Ngày trả theo giờ địa phương
+          - name: reason_code
+            description: 'Lý do trả (chỉ shop có): damaged, wrong_item, not_as_described, changed_mind, late_delivery, other'
+          - name: status
+            description: 'Trạng thái phiếu trả: requested, approved, rejected, refunded (UCI: NULL)'
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: return_value_local
+            description: Giá trị hàng trả, tiền local
+          - name: fx_rate_to_usd
+            description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
+          - name: return_value_usd
+            description: Giá trị hàng trả quy USD
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
+          - name: line_no
+            description: Số thứ tự dòng hàng trong đơn (từ 1)
+          - name: updated_at
+            description: Thời điểm bản ghi được cập nhật lần cuối ở nguồn (UTC); dùng cho nạp INCREMENTAL
       - name: ecom__order_status_history
-        description: "1 dòng = 1 lần đổi trạng thái đơn (shop từ Kafka; Olist/UCI suy từ mốc thời gian)."
+        description: 1 dòng = 1 lần đổi trạng thái đơn (shop từ Kafka; Olist/UCI suy từ mốc thời gian).
+        columns:
+          - name: order_key
+            description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+          - name: status
+            description: 'Trạng thái chung: placed, paid, shipped, delivered, canceled, returned'
+          - name: status_ts
+            description: Thời điểm vào trạng thái (UTC)
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_status
+            description: Trạng thái theo nguồn
+          - name: previous_status
+            description: Trạng thái liền trước
+          - name: source_event_id
+            description: Mã sự kiện Kafka (shop) gây ra lần đổi
+          - name: status_date_local
+            description: Ngày đổi trạng thái theo giờ địa phương
+          - name: derived_from
+            description: 'Cách có mốc này: kafka (sự kiện đổi trạng thái của shop) hoặc timestamps (suy từ cột thời điểm của đơn Olist/UCI)'
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__fx_rates
-        description: "Tỷ giá về USD theo ngày (ECB + seed VND), đủ mọi ngày."
+        description: Tỷ giá về USD theo ngày (ECB + seed VND), đủ mọi ngày.
+        columns:
+          - name: rate_date
+            description: Ngày tỷ giá (đủ mọi ngày, kể cả ngày nghỉ)
+          - name: currency
+            description: Mã tiền tệ
+          - name: rate_to_usd
+            description: 1 đơn vị tiền này = bao nhiêu USD (đã đổi từ gốc EUR của ECB)
+          - name: fx_source
+            description: 'Nguồn tỷ giá: ecb hoặc seed (VND theo tháng)'
+          - name: is_carried_forward
+            description: Ngày không có tỷ giá (cuối tuần, lễ) nên lấy tỷ giá ngày gần nhất trước đó
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__events
-        description: "1 dòng = 1 sự kiện GA4 (đã khử trùng PR-12)."
+        description: 1 dòng = 1 sự kiện GA4 (đã khử trùng PR-12).
+        columns:
+          - name: event_id
+            description: Mã sự kiện duy nhất do generator gán; dùng khử trùng
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: event_name
+            description: 'Tên sự kiện GA4: session_start, page_view, search, view_item_list, view_item, add_to_cart, remove_from_cart, begin_checkout, add_payment_info, purchase'
+          - name: event_ts
+            description: Thời điểm sự kiện xảy ra (UTC)
+          - name: event_date_local
+            description: Ngày của sự kiện theo giờ địa phương
+          - name: session_id
+            description: Mã phiên = user_pseudo_id.ga_session_id
+          - name: user_pseudo_id
+            description: Mã thiết bị/trình duyệt ẩn danh (GA4)
+          - name: customer_key
+            description: Khách đăng nhập (nếu có user_id)
+          - name: device_category
+            description: 'Loại thiết bị: desktop, mobile, tablet'
+          - name: os
+            description: Hệ điều hành thiết bị
+          - name: is_app
+            description: Sự kiện từ app di động (không phải web)
+          - name: country
+            description: Mã quốc gia ISO-3166 alpha-2
+          - name: region
+            description: 'Vùng/bang/tỉnh (BR: bang; VN: tỉnh; UK: không có)'
+          - name: city
+            description: Thành phố
+          - name: traffic_source
+            description: Nguồn truy cập (google, facebook, (direct)…)
+          - name: traffic_medium
+            description: Kênh truy cập (organic, cpc, social, email, referral, (none))
+          - name: campaign
+            description: Chiến dịch marketing (nếu có)
+          - name: ga_session_id
+            description: Mã phiên GA4 (epoch giây lúc bắt đầu phiên)
+          - name: ga_session_number
+            description: Phiên thứ mấy của thiết bị này (1 = lần đầu)
+          - name: page_location
+            description: URL trang
+          - name: search_term
+            description: Từ khoá khách gõ (nguyên văn)
+          - name: search_term_norm
+            description: Từ khoá tìm kiếm đã chuẩn hoá (chữ thường, bỏ dấu cách thừa)
+          - name: search_lang
+            description: Ngôn ngữ từ khoá (vi, en, pt)
+          - name: n_results
+            description: Số kết quả tìm kiếm trả về; 0 = không tìm thấy
+          - name: item_list_name
+            description: Tên danh sách sản phẩm được hiển thị (kết quả tìm kiếm, danh mục…)
+          - name: payment_type
+            description: Hình thức thanh toán chọn ở bước add_payment_info
+          - name: engagement_time_ms
+            description: Thời gian tương tác (mili giây)
+          - name: transaction_order_key
+            description: Đơn tạo ra từ sự kiện purchase (order_key)
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: value_local
+            description: Giá trị giao dịch của sự kiện, tiền local
+          - name: shipping_local
+            description: Phí vận chuyển của giao dịch, tiền local
+          - name: fx_rate_to_usd
+            description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
+          - name: value_usd
+            description: Giá trị giao dịch quy USD
+          - name: n_items
+            description: Số sản phẩm trong sự kiện
+          - name: schema_version
+            description: Phiên bản schema của message (đổi khi generator đổi cấu trúc)
+          - name: is_late_arrival
+            description: Sự kiện đến trễ hơn 1 giờ so với lúc xảy ra (luật R-EVT-05)
+          - name: pipeline_latency_s
+            description: Độ trễ từ lúc xảy ra tới lúc vào bronze (giây)
+          - name: sent_ts
+            description: Thời điểm generator gửi message (UTC); trễ so với event_ts = sự kiện đến muộn
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__event_items
-        description: "1 dòng = 1 sản phẩm trong 1 sự kiện."
+        description: 1 dòng = 1 sản phẩm trong 1 sự kiện.
+        columns:
+          - name: event_id
+            description: Mã sự kiện duy nhất do generator gán; dùng khử trùng
+          - name: item_index
+            description: Thứ tự sản phẩm trong mảng items của sự kiện (từ 0)
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: event_name
+            description: Tên sự kiện chứa sản phẩm (view_item, add_to_cart, purchase…)
+          - name: event_ts
+            description: Thời điểm sự kiện xảy ra (UTC)
+          - name: event_date_local
+            description: Ngày của sự kiện theo giờ địa phương
+          - name: session_id
+            description: Mã phiên = user_pseudo_id.ga_session_id
+          - name: product_key
+            description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+          - name: item_id
+            description: Mã sản phẩm theo sự kiện (asin hoặc mã nguồn)
+          - name: item_name
+            description: Tên sản phẩm theo sự kiện
+          - name: item_brand
+            description: Thương hiệu theo sự kiện
+          - name: item_category
+            description: Danh mục theo sự kiện
+          - name: currency
+            description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+          - name: price_local
+            description: Giá sản phẩm trong sự kiện, tiền local
+          - name: fx_rate_to_usd
+            description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
+          - name: price_usd
+            description: Giá quy USD
+          - name: quantity
+            description: Số lượng
+          - name: coupon
+            description: Mã giảm giá áp cho sản phẩm (nếu có)
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__event_receipts
-        description: "1 dòng = 1 message Kafka hợp lệ (topic, partition, offset) -> event_id; đếm bản trùng S-DUP."
+        description: 1 dòng = 1 message Kafka hợp lệ (topic, partition, offset) -> event_id; đếm bản trùng S-DUP.
+        columns:
+          - name: kafka_topic
+            description: Topic Kafka
+          - name: kafka_partition
+            description: Partition Kafka
+          - name: kafka_offset
+            description: Offset Kafka
+          - name: event_id
+            description: Sự kiện mà message này mang; nhiều message cùng event_id = bản trùng (kịch bản S-DUP)
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
       - name: ecom__sessions
-        description: "1 dòng = 1 phiên (user_pseudo_id.ga_session_id); is_bot theo R-SES-01."
+        description: 1 dòng = 1 phiên (user_pseudo_id.ga_session_id); is_bot theo R-SES-01.
+        columns:
+          - name: session_id
+            description: Mã phiên = user_pseudo_id.ga_session_id
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: user_pseudo_id
+            description: Mã thiết bị/trình duyệt ẩn danh (GA4)
+          - name: customer_key
+            description: Khách đăng nhập trong phiên (nếu có)
+          - name: session_start_ts
+            description: Bắt đầu phiên (UTC)
+          - name: session_end_ts
+            description: Kết thúc phiên = sự kiện cuối (UTC)
+          - name: session_date_local
+            description: Ngày của phiên theo giờ địa phương
+          - name: duration_s
+            description: Thời lượng phiên (giây)
+          - name: device_category
+            description: 'Loại thiết bị: desktop, mobile, tablet'
+          - name: traffic_source
+            description: Nguồn truy cập (google, facebook, (direct)…)
+          - name: traffic_medium
+            description: Kênh truy cập (organic, cpc, social, email, referral, (none))
+          - name: campaign
+            description: Chiến dịch marketing (nếu có)
+          - name: landing_page
+            description: Trang đầu tiên của phiên
+          - name: n_events
+            description: Số sự kiện
+          - name: n_page_views
+            description: Số lần xem trang
+          - name: n_searches
+            description: Số lần tìm kiếm
+          - name: n_zero_result_searches
+            description: Số lần tìm kiếm không ra kết quả
+          - name: n_items_viewed
+            description: Số lần xem trang sản phẩm
+          - name: n_add_to_cart
+            description: Số lần thêm vào giỏ
+          - name: reached_view_item
+            description: Phiên có xem trang sản phẩm
+          - name: reached_add_to_cart
+            description: Phiên có thêm vào giỏ
+          - name: reached_checkout
+            description: Phiên có bắt đầu thanh toán
+          - name: reached_payment
+            description: Phiên có chọn hình thức thanh toán
+          - name: converted
+            description: Phiên có mua (có sự kiện purchase)
+          - name: order_key
+            description: Đơn tạo ra trong phiên (nếu converted)
+          - name: purchase_value_local
+            description: Giá trị mua trong phiên, tiền local
+          - name: purchase_value_usd
+            description: Giá trị mua trong phiên quy USD
+          - name: is_bot
+            description: 'Phiên bot (luật R-SES-01: hơn 200 sự kiện, hoặc từ 10 sự kiện với trung vị khoảng cách dưới 1 giây); bị loại khỏi phễu'
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__support_tickets
-        description: "1 dòng = 1 ticket CSKH của khách shop."
+        description: 1 dòng = 1 ticket CSKH của khách shop.
+        columns:
+          - name: ticket_key
+            description: Khoá ticket CSKH dạng <source_system>:<mã ticket>
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: source_ticket_id
+            description: Mã ticket ở hệ thống nguồn
+          - name: order_key
+            description: Đơn mà ticket nhắc tới (tìm thấy mã đơn trong nội dung)
+          - name: customer_key
+            description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+          - name: channel
+            description: 'Kênh liên hệ CSKH: email, chat, app'
+          - name: created_ts
+            description: Thời điểm tạo (UTC)
+          - name: created_date_local
+            description: Ngày tạo theo giờ địa phương của thị trường
+          - name: text
+            description: Nội dung văn bản
+          - name: language
+            description: Ngôn ngữ văn bản (en, pt, vi)
+          - name: intent_pred
+            description: Intent do M2 đoán
+          - name: intent_confidence
+            description: Xác suất của intent đoán (0–1)
+          - name: intent_model
+            description: Phiên bản M2 đã chấm
+          - name: intent_group
+            description: 'Nhóm intent (11 nhóm: ORDER, REFUND, DELIVERY…)'
+          - name: sentiment_label
+            description: 'Cảm xúc theo nội dung: positive / neutral / negative (M1 hoặc lexicon-pt-v1)'
+          - name: sentiment_score
+            description: Điểm cảm xúc −1 (rất tiêu cực) … 1 (rất tích cực)
+          - name: urgency
+            description: 'Mức khẩn theo luật (từ khoá gấp, dấu !, chữ hoa): high / medium / low'
+          - name: is_synthetic
+            description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__support_kb
-        description: "Câu hỏi mẫu + câu trả lời mẫu theo intent (Bitext)."
+        description: Câu hỏi mẫu + câu trả lời mẫu theo intent (Bitext).
+        columns:
+          - name: kb_key
+            description: Khoá câu mẫu trong kho tri thức CSKH (Bitext)
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: intent
+            description: Ý định câu hỏi CSKH (27 intent của Bitext, ví dụ track_order)
+          - name: intent_group
+            description: 'Nhóm intent (11 nhóm: ORDER, REFUND, DELIVERY…)'
+          - name: question_example
+            description: Câu hỏi mẫu của khách
+          - name: answer_template
+            description: Câu trả lời mẫu cho intent (Bitext)
+          - name: language_flags
+            description: Mã biến thể ngôn ngữ của Bitext (B cơ bản, L từ vựng, M hình thái, I câu hỏi, C câu phức, P lịch sự, Q thông tục, N phủ định, E viết tắt, Z lỗi gõ)
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__generator_runs
-        description: "1 dòng = 1 lần chạy generator (manifest)."
+        description: 1 dòng = 1 lần chạy generator (manifest).
+        columns:
+          - name: run_id
+            description: Mã lượt chạy generator
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: mode
+            description: 'Chế độ sinh: live-shop, replay-olist, replay-uci'
+          - name: markets
+            description: Thị trường được sinh
+          - name: seed
+            description: Hạt giống ngẫu nhiên
+          - name: window
+            description: Khoảng thời gian dữ liệu của lượt replay (JSON from/to); NULL với live-shop
+          - name: started_ts
+            description: Thời điểm bắt đầu (UTC)
+          - name: ended_ts
+            description: Thời điểm kết thúc (UTC)
+          - name: counts
+            description: Số bản ghi đã sinh theo loại
+          - name: schema_version
+            description: Phiên bản schema manifest
+          - name: dq_flags
+            description: Mã luật chất lượng đã chạm dòng này (mức sửa P2 hoặc cảnh báo P3), ví dụ R-ORD-03
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__generator_injected
-        description: "1 dòng = 1 kịch bản lỗi đã chèn trong 1 lần chạy (S-DUP, S-NOID…), kèm danh sách event_id/session_id."
+        description: 1 dòng = 1 kịch bản lỗi đã chèn trong 1 lần chạy (S-DUP, S-NOID…), kèm danh sách event_id/session_id.
+        columns:
+          - name: run_id
+            description: Mã lượt chạy generator
+          - name: scenario
+            description: Mã kịch bản lỗi cố ý chèn (S-DUP trùng, S-LATE đến trễ, S-FUTURE thời điểm tương lai, S-BOT bot, S-UNKPROD sản phẩm lạ, S-NOID thiếu mã, S-BADNAME tên sai…)
+          - name: n_injected
+            description: Số dòng lỗi generator đã cố ý chèn
+          - name: event_ids
+            description: Mã sự kiện bị chèn lỗi
+          - name: session_ids
+            description: Mã phiên bị chèn lỗi
+          - name: order_ids
+            description: Mã đơn bị chèn lỗi
+          - name: started_ts
+            description: Bắt đầu lượt sinh (UTC)
+          - name: ended_ts
+            description: Kết thúc lượt sinh (UTC)
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__generator_ticket_labels
-        description: "Nhãn intent thật của ticket (chỉ dùng đo mô hình, không đưa vào silver ticket)."
+        description: Nhãn intent thật của ticket (chỉ dùng đo mô hình, không đưa vào silver ticket).
+        columns:
+          - name: ticket_key
+            description: Khoá ticket CSKH dạng <source_system>:<mã ticket>
+          - name: run_id
+            description: Mã lượt chạy generator
+          - name: intent_true
+            description: Intent thật của ticket (generator biết vì ticket sinh từ câu Bitext có nhãn)
+          - name: order_key
+            description: Đơn mà ticket nhắc tới
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: _source
+            description: 'Nguồn của dòng: tên DB/bảng, đường dẫn file hoặc topic Kafka'
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _silver_ts
+            description: Thời điểm job Spark ghi dòng vào silver (UTC)
       - name: ecom__rejected
-        description: "Bản ghi bronze bị cách ly (P1), mọi nguồn."
+        description: Bản ghi bronze bị cách ly (P1), mọi nguồn.
+        columns:
+          - name: source_table
+            description: Bảng bronze nguồn của dòng bị chặn
+          - name: source_system
+            description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+          - name: market
+            description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+          - name: record_key
+            description: Khoá của dòng ở nguồn
+          - name: rule_codes
+            description: Các luật chặn (mức P1) dòng này vi phạm
+          - name: reason
+            description: Mô tả lý do bị chặn
+          - name: raw_record
+            description: Dòng bronze nguyên văn (JSON) để sửa và nạp lại
+          - name: _batch_id
+            description: Mã lô nạp bronze; silver dùng để biết lô nào đã xử lý
+          - name: _ingest_ts
+            description: Thời điểm NiFi ghi lô vào bronze (UTC)
+          - name: rejected_at
+            description: Lúc bị chặn (UTC)

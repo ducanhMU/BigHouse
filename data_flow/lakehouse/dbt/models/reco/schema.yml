@@ -1,14 +1,33 @@
 version: 2
 models:
-- name: reco__interactions
-  description: 'M6: khách × sản phẩm, trọng số ngầm (xem 1, giỏ 3, mua 5/dòng đơn, review ≥ 4 sao +2). reco__user_top_n và reco__item_similar do job Spark ecom_ml.py ghi.'
-  columns:
-  - name: customer_key
-    tests:
-    - not_null
-  - name: product_key
-    tests:
-    - not_null
-  - name: weight
-    tests:
-    - not_null
+  - name: reco__interactions
+    description: 'M6: khách × sản phẩm, trọng số ngầm (xem 1, giỏ 3, mua 5/dòng đơn, review ≥ 4 sao +2). reco__user_top_n và reco__item_similar do job Spark ecom_ml.py ghi.'
+    columns:
+      - name: customer_key
+        description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+        tests:
+          - not_null
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+        tests:
+          - not_null
+      - name: n_views
+        description: Số lần xem sản phẩm
+      - name: n_add_to_cart
+        description: Số lần thêm vào giỏ
+      - name: n_purchases
+        description: Số lần mua
+      - name: n_units
+        description: Số đơn vị đã mua
+      - name: n_good_reviews
+        description: Số review 4–5 sao của khách cho sản phẩm
+      - name: weight
+        description: Trọng số tương tác = xem × 1 + giỏ × 3 + mua × 5 + 2 nếu có review tốt
+        tests:
+          - not_null
+      - name: last_ts
+        description: Lần tương tác gần nhất (UTC)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

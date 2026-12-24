@@ -1,49 +1,146 @@
 version: 2
 models:
-- name: journey__customer_360
-  description: 1 dòng = 1 khách (mọi thị trường). Chỉ số đơn từ sales__orders_wide (đơn hợp lệ), tiền USD theo tỷ giá ngày
-    mua. RFM tính trong từng thị trường, mốc = ngày đặt hàng mới nhất của thị trường.
-  columns:
-  - name: customer_key
+  - name: journey__customer_360
+    description: 1 dòng = 1 khách (mọi thị trường). Chỉ số đơn từ sales__orders_wide (đơn hợp lệ), tiền USD theo tỷ giá ngày mua. RFM tính trong từng thị trường, mốc = ngày đặt hàng mới nhất của thị trường.
+    columns:
+      - name: customer_key
+        tests:
+          - unique
+          - not_null
+        description: <source>:<mã khách>
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: source_system
+        description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+      - name: country
+        description: Mã quốc gia ISO-3166 alpha-2
+      - name: region
+        description: 'Vùng/bang/tỉnh (BR: bang; VN: tỉnh; UK: không có)'
+      - name: city
+        description: Thành phố
+      - name: first_seen_ts
+        description: Lần đầu thấy bản ghi trong dữ liệu (UTC)
+      - name: is_guest
+        description: 'Khách vãng lai, không có mã (UCI: guest-<số hoá đơn>)'
+      - name: first_order_ts
+        description: Đơn đầu tiên (UTC)
+      - name: last_order_ts
+        description: Đơn gần nhất (UTC)
+      - name: n_orders
+        description: Số đơn
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+      - name: total_spend_local
+        description: Tổng chi tiêu, tiền local
+      - name: total_spend_usd
+        description: Tổng chi tiêu quy USD
+      - name: aov_usd
+        description: Giá trị đơn trung bình quy USD
+      - name: avg_days_between_orders
+        description: Số ngày trung bình giữa hai đơn (khách ≥ 2 đơn)
+      - name: recency_days
+        description: Số ngày từ đơn cuối tới ngày đặt hàng mới nhất của thị trường
+      - name: r_score
+        description: Điểm Recency 1–5 (5 = mua gần đây), chấm trong từng thị trường
+      - name: f_score
+        description: Điểm Frequency 1–5 (số đơn)
+      - name: m_score
+        description: Điểm Monetary 1–5 (tổng chi)
+      - name: rfm_segment
+        description: champions, loyal, new_promising, at_risk, hibernating, need_attention, no_purchase
+      - name: n_sessions
+        description: Số phiên
+      - name: n_sessions_30d
+        description: Số phiên trong 30 ngày gần nhất
+      - name: main_channel
+        description: Nguồn truy cập khách dùng nhiều nhất
+      - name: n_tickets
+        description: Số ticket CSKH
+      - name: n_reviews
+        description: Số review
+      - name: avg_review_rating
+        description: Số sao review trung bình
+      - name: avg_sentiment_score
+        description: Điểm cảm xúc trung bình (−1…1)
+      - name: has_return
+        description: Khách từng trả hàng
+      - name: is_synthetic
+        description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: journey__customer_timeline
+    description: '1 dòng = 1 điểm chạm của 1 khách: session, search, purchase, delivered, review, ticket, return. touch_ts UTC; summary là câu mô tả ngắn; attributes map chuỗi.'
     tests:
-    - unique
-    - not_null
-    description: <source>:<mã khách>
-  - name: rfm_segment
-    description: champions, loyal, new_promising, at_risk, hibernating, need_attention, no_purchase
-  - name: recency_days
-    description: Số ngày từ đơn cuối tới ngày đặt hàng mới nhất của thị trường
-- name: journey__customer_timeline
-  description: '1 dòng = 1 điểm chạm của 1 khách: session, search, purchase, delivered, review, ticket, return. touch_ts UTC;
-    summary là câu mô tả ngắn; attributes map chuỗi.'
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - customer_key
-        - touch_seq
-  columns:
-  - name: touch_type
-    description: Loại điểm chạm
-    tests:
-    - accepted_values:
-        arguments:
-          values:
-          - session
-          - search
-          - purchase
-          - delivered
-          - review
-          - ticket
-          - return
-- name: journey__path_to_purchase
-  description: '1 dòng = 1 đơn hợp lệ có khách: các phiên (không bot) của khách trong 30 ngày trước khi mua; kênh chạm đầu/cuối.'
-  columns:
-  - name: order_key
-    tests:
-    - unique
-    - not_null
-  - name: n_sessions
-    description: Số phiên trong cửa sổ 30 ngày trước khi mua
-    tests:
-    - not_null
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - customer_key
+              - touch_seq
+    columns:
+      - name: customer_key
+        description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: touch_ts
+        description: Thời điểm điểm chạm (UTC)
+      - name: touch_type
+        description: Loại điểm chạm
+        tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - session
+                  - search
+                  - purchase
+                  - delivered
+                  - review
+                  - ticket
+                  - return
+      - name: ref_key
+        description: Khoá bản ghi gốc (session_id, order_key, review_key…)
+      - name: summary
+        description: Tóm tắt một dòng để đọc nhanh
+      - name: attributes
+        description: Thuộc tính thêm của điểm chạm (map chuỗi → chuỗi)
+      - name: touch_seq
+        description: Thứ tự điểm chạm của khách (1 = đầu tiên)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: journey__path_to_purchase
+    description: '1 dòng = 1 đơn hợp lệ có khách: các phiên (không bot) của khách trong 30 ngày trước khi mua; kênh chạm đầu/cuối.'
+    columns:
+      - name: order_key
+        description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+        tests:
+          - unique
+          - not_null
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: customer_key
+        description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+      - name: purchase_ts
+        description: Thời điểm đặt đơn (UTC)
+      - name: order_value_usd
+        description: Giá trị đơn quy USD theo tỷ giá ngày mua
+      - name: n_sessions
+        description: Số phiên trong cửa sổ 30 ngày trước khi mua
+        tests:
+          - not_null
+      - name: days_first_session_to_purchase
+        description: Số ngày từ phiên đầu tiên tới lúc mua
+      - name: first_touch_source
+        description: Nguồn truy cập của phiên đầu tiên
+      - name: first_touch_medium
+        description: Kênh của phiên đầu tiên
+      - name: last_touch_source
+        description: Nguồn của phiên mua (hoặc phiên cuối)
+      - name: last_touch_device
+        description: Thiết bị của phiên cuối
+      - name: n_searches
+        description: Số lần tìm kiếm
+      - name: n_items_viewed
+        description: Số lần xem trang sản phẩm
+      - name: has_converting_session
+        description: Tìm được phiên có sự kiện purchase gắn với đơn
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

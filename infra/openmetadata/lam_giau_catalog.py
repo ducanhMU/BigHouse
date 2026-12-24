@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Làm giàu catalog cho serving: quét lại lakehouse, nạp mô tả + lineage từ dbt, nối lineage nguồn → bronze → silver.
+"""Làm giàu catalog cho serving: quét lại lakehouse, nạp mô tả + lineage từ dbt, nối lineage nguồn → bronze → silver,
+ghi mô tả cho bảng không qua dbt (nap_mo_ta.py).
 
 Trên server, root, trong /opt/lakehouse (làm trước: DAG infra__dbt__openmetadata chạy xong một lần):
     python3 infra/openmetadata/lam_giau_catalog.py
@@ -10,6 +11,7 @@ chạy lại script khi có bảng silver/nguồn mới để nối thêm lineag
 """
 import sys
 
+import nap_mo_ta
 from om_api import Om, doc_env, q
 
 SVC = "lakehouse_trino"
@@ -95,7 +97,9 @@ def main():
         ok = quet(om, env)
     print("2. Lineage")
     lineage(om)
-    print("3. Serving đang thấy gì")
+    print("3. Mô tả bảng không qua dbt (bronze, gold do Spark ghi)")
+    nap_mo_ta.main()
+    print("4. Serving đang thấy gì")
     tong_ket(env)
     if not ok:
         sys.exit("Có pipeline lỗi — xem log ở OpenMetadata → Settings → Services → Databases → Lakehouse (Trino) → Agents.")

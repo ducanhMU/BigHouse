@@ -1,21 +1,54 @@
 version: 2
 models:
-- name: search__product_documents
-  description: '1 dòng = 1 sản phẩm có tên: doc_text để nhúng vector (pgvector) cho tìm kiếm ngữ nghĩa; doc_hash đổi khi nội
-    dung đổi. price_usd: giá niêm yết (Amazon) hoặc giá trung vị quy USD (UCI).'
-  columns:
-  - name: product_key
-    tests:
-    - unique
-    - not_null
-  - name: doc_text
-    description: Tiêu đề | thương hiệu | danh mục | đặc điểm | mô tả rút gọn | tóm tắt review
-    tests:
-    - not_null
-- name: search__support_kb
-  description: '1 dòng = 1 intent CSKH (Bitext): câu hỏi mẫu và câu trả lời mẫu cho chatbot.'
-  columns:
-  - name: intent
-    tests:
-    - unique
-    - not_null
+  - name: search__product_documents
+    description: '1 dòng = 1 sản phẩm có tên: doc_text để nhúng vector (pgvector) cho tìm kiếm ngữ nghĩa; doc_hash đổi khi nội dung đổi. price_usd: giá niêm yết (Amazon) hoặc giá trung vị quy USD (UCI).'
+    columns:
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+        tests:
+          - unique
+          - not_null
+      - name: markets
+        description: Các thị trường liên quan
+      - name: title
+        description: Tên/tiêu đề
+      - name: brand
+        description: Thương hiệu
+      - name: category_l1
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+      - name: category_l2
+        description: Danh mục chung cấp 2
+      - name: main_image_url
+        description: URL ảnh chính của sản phẩm
+      - name: price_usd
+        description: Giá USD
+      - name: avg_rating
+        description: Số sao trung bình
+      - name: n_reviews
+        description: Số review
+      - name: doc_text
+        description: Tiêu đề | thương hiệu | danh mục | đặc điểm | mô tả rút gọn | tóm tắt review
+        tests:
+          - not_null
+      - name: doc_hash
+        description: Hash của doc_text; serving chỉ nhúng lại khi hash đổi
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: search__support_kb
+    description: '1 dòng = 1 intent CSKH (Bitext): câu hỏi mẫu và câu trả lời mẫu cho chatbot.'
+    columns:
+      - name: intent
+        description: Ý định câu hỏi CSKH (27 intent của Bitext, ví dụ track_order)
+        tests:
+          - unique
+          - not_null
+      - name: intent_group
+        description: 'Nhóm intent (11 nhóm: ORDER, REFUND, DELIVERY…)'
+      - name: n_examples
+        description: Số câu hỏi mẫu của intent
+      - name: question_examples
+        description: Một số câu hỏi mẫu
+      - name: answer_template
+        description: Câu trả lời mẫu cho intent (Bitext)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

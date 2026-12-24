@@ -1,9 +1,18 @@
 version: 2
 models:
   - name: smoke_summary
-    description: "Bảng kiểm hệ thống: số đơn và doanh thu theo trạng thái (dữ liệu mẫu tpch)."
+    description: 'Bảng kiểm hệ thống: số đơn và doanh thu theo trạng thái (dữ liệu mẫu tpch).'
     columns:
       - name: orderstatus
-        tests: [not_null, unique]
+        description: Trạng thái đơn TPC-H
+        tests:
+          - not_null
+          - unique
       - name: orders
-        tests: [not_null]
+        description: Số đơn
+        tests:
+          - not_null
+      - name: revenue
+        description: Tổng tiền
+      - name: last_ingest_ts
+        description: Lần nạp bronze cuối

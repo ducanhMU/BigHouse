@@ -1,105 +1,297 @@
 version: 2
 models:
   - name: sales__orders_wide
-    description: "1 dòng = 1 đơn. Tiền *_local theo đơn vị `currency` của thị trường (BRL với BR), *_usd theo tỷ giá ngày mua (NULL nếu chưa có tỷ giá, R-ALL-08). Thời điểm UTC; *_date_local, purchase_month theo giờ địa phương thị trường."
+    description: 1 dòng = 1 đơn. Tiền *_local theo đơn vị `currency` của thị trường (BRL với BR), *_usd theo tỷ giá ngày mua (NULL nếu chưa có tỷ giá, R-ALL-08). Thời điểm UTC; *_date_local, purchase_month theo giờ địa phương thị trường.
     columns:
       - name: order_key
-        description: "<source_system>:<mã đơn nguồn>"
-        tests: [unique, not_null]
+        description: <source_system>:<mã đơn nguồn>
+        tests:
+          - unique
+          - not_null
       - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
         tests:
           - not_null
           - accepted_values:
               arguments:
-                values: ["BR", "UK", "VN", "US"]
-      - name: status
-        description: "Trạng thái chung; NULL nếu trạng thái nguồn lạ (R-ORD-02)"
-        tests:
-          - accepted_values:
-              arguments:
-                values: ["placed", "paid", "shipped", "delivered", "canceled", "returned"]
+                values:
+                  - BR
+                  - UK
+                  - VN
+                  - US
+      - name: source_system
+        description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+      - name: source_order_id
+        description: Mã đơn ở hệ thống nguồn
+      - name: source_customer_id
+        description: Mã khách ở hệ thống nguồn
       - name: customer_key
-        description: "Khách (Olist: olist:<customer_unique_id>). NULL nếu không tìm được trong ecom__customers (R-ORD-06)."
+        description: 'Khách (Olist: olist:<customer_unique_id>). NULL nếu không tìm được trong ecom__customers (R-ORD-06).'
         tests:
           - not_null:
               config:
                 severity: warn
-      - name: payment_method
-        description: "Hình thức thanh toán chính (PR-10: số tiền lớn nhất -> thứ tự nhỏ nhất); unknown nếu không có thanh toán."
+      - name: customer_region
+        description: Vùng/bang/tỉnh của khách
+      - name: customer_city
+        description: Thành phố của khách
+      - name: status
+        description: Trạng thái chung; NULL nếu trạng thái nguồn lạ (R-ORD-02)
         tests:
-          - not_null
           - accepted_values:
               arguments:
-                values: ["credit_card", "debit_card", "boleto", "voucher", "cod", "e_wallet", "paypal", "bank_transfer", "unknown"]
+                values:
+                  - placed
+                  - paid
+                  - shipped
+                  - delivered
+                  - canceled
+                  - returned
+      - name: source_status
+        description: Trạng thái gốc theo hệ thống nguồn
+      - name: is_valid_sale
+        description: 'Đơn được tính doanh thu: không huỷ, không bị luật chặn'
+      - name: purchase_ts
+        description: Thời điểm đặt đơn (UTC)
+      - name: purchase_date_local
+        description: Ngày đặt đơn theo giờ địa phương của thị trường
+        tests:
+          - not_null
+      - name: purchase_month
+        description: Tháng đặt đơn (ngày đầu tháng, giờ địa phương)
+      - name: paid_ts
+        description: Thời điểm thanh toán / duyệt đơn (UTC)
+      - name: shipped_ts
+        description: Thời điểm giao cho vận chuyển (UTC)
+      - name: delivered_ts
+        description: Thời điểm giao tới khách (UTC)
+      - name: estimated_delivery_date
+        description: Ngày hẹn giao
+      - name: delivery_days
+        description: Số ngày từ đặt tới giao
+      - name: delay_days
+        description: Số ngày giao muộn so với ngày hẹn (âm = sớm)
+      - name: is_late
+        description: Giao sau ngày hẹn
+      - name: has_timestamp_issue
+        description: Thứ tự mốc thời gian bất thường (ví dụ giao trước khi mua)
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+      - name: n_lines
+        description: Số dòng hàng
+      - name: n_units
+        description: Số đơn vị sản phẩm (cộng quantity)
+      - name: n_products
+        description: Số sản phẩm khác nhau
+      - name: n_sellers
+        description: Số người bán khác nhau
+      - name: items_value_local
+        description: Giá trị hàng (giá × số lượng), tiền local
+      - name: freight_value_local
+        description: Phí vận chuyển, tiền local
+      - name: discount_local
+        description: Giảm giá, tiền local
       - name: order_value_local
-        description: "Giá trị đơn = doanh thu hàng + phí vận chuyển − giảm giá"
+        description: Giá trị đơn = doanh thu hàng + phí vận chuyển − giảm giá
         tests:
           - not_null
           - ecom_min_value:
               arguments:
                 min_value: 0
+      - name: fx_rate_to_usd
+        description: Tỷ giá quy đổi 1 đơn vị tiền local sang USD, lấy theo ngày giao dịch (as-of)
+      - name: items_value_usd
+        description: Giá trị hàng quy USD
+      - name: freight_value_usd
+        description: Phí vận chuyển quy USD
+      - name: discount_usd
+        description: Giảm giá quy USD
+      - name: order_value_usd
+        description: Giá trị đơn quy USD
+      - name: payment_method
+        description: 'Hình thức thanh toán chính (PR-10: số tiền lớn nhất -> thứ tự nhỏ nhất); unknown nếu không có thanh toán.'
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - credit_card
+                  - debit_card
+                  - boleto
+                  - voucher
+                  - cod
+                  - e_wallet
+                  - paypal
+                  - bank_transfer
+                  - unknown
+      - name: n_payments
+        description: Số lần thanh toán
       - name: payment_value_local
-        description: "Số tiền khách trả (tổng các lần thanh toán); có thể lệch order_value_local."
+        description: Số tiền khách trả (tổng các lần thanh toán); có thể lệch order_value_local.
+      - name: payment_value_usd
+        description: Số tiền khách trả quy USD
+      - name: max_installments
+        description: Số kỳ trả góp lớn nhất
       - name: review_rating
-        description: "Điểm review của đơn (PR-09 nếu đơn có nhiều review)"
+        description: Điểm review của đơn (PR-09 nếu đơn có nhiều review)
         tests:
           - ecom_between:
               arguments:
                 min_value: 1
                 max_value: 5
-      - name: purchase_date_local
-        tests: [not_null]
-
+      - name: has_review_comment
+        description: Review của đơn có nội dung chữ
+      - name: n_reviews
+        description: Số review gắn với đơn
+      - name: has_dq_flags
+        description: Dòng silver nguồn có ít nhất một cờ chất lượng
+      - name: is_synthetic
+        description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
   - name: sales__daily
-    description: "1 dòng = 1 thị trường × 1 ngày đặt hàng (giờ địa phương). Chỉ đơn hợp lệ (is_valid_sale)."
+    description: 1 dòng = 1 thị trường × 1 ngày đặt hàng (giờ địa phương). Chỉ đơn hợp lệ (is_valid_sale).
     tests:
       - ecom_unique_combination:
           arguments:
-            columns: [market, sale_date]
+            columns:
+              - market
+              - sale_date
     columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
       - name: sale_date
-        tests: [not_null]
+        description: Ngày đặt đơn theo giờ địa phương
+        tests:
+          - not_null
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
       - name: n_orders
-        tests: [not_null]
+        description: Số đơn
+        tests:
+          - not_null
+      - name: n_units
+        description: Số đơn vị sản phẩm (cộng quantity)
+      - name: items_value_local
+        description: Giá trị hàng (giá × số lượng), tiền local
+      - name: freight_value_local
+        description: Tổng phí vận chuyển, tiền local
+      - name: order_value_local
+        description: Doanh thu (giá trị đơn), tiền local
+      - name: avg_order_value_local
+        description: Giá trị đơn trung bình (AOV), tiền local
+      - name: n_late
+        description: Số đơn giao trễ trong các đơn đặt ngày này
+      - name: items_value_usd
+        description: Giá trị hàng quy USD
+      - name: order_value_usd
+        description: Doanh thu quy USD
+      - name: avg_order_value_usd
+        description: AOV quy USD
+      - name: n_customers
+        description: Số khách có đơn
+      - name: n_new_customers
+        description: Số khách mua đơn đầu tiên trong ngày
       - name: pct_new_customers
+        description: Tỷ lệ khách mới trên khách có đơn (0–1)
         tests:
           - ecom_between:
               arguments:
                 min_value: 0
                 max_value: 1
-
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
   - name: sales__category_monthly
-    description: "1 dòng = 1 thị trường × 1 danh mục chung (category_l1, category_l2) × 1 tháng đặt hàng. Doanh thu, số món: đơn hợp lệ."
+    description: '1 dòng = 1 thị trường × 1 danh mục chung (category_l1, category_l2) × 1 tháng đặt hàng. Doanh thu, số món: đơn hợp lệ.'
     tests:
       - ecom_unique_combination:
           arguments:
-            columns: [market, category_l1, category_l2, sale_month]
+            columns:
+              - market
+              - category_l1
+              - category_l2
+              - sale_month
     columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
       - name: category_l1
-        tests: [not_null]
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+        tests:
+          - not_null
+      - name: category_l2
+        description: Danh mục chung cấp 2
+      - name: sale_month
+        description: Tháng đặt đơn (ngày đầu tháng)
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+      - name: n_orders
+        description: Số đơn
+      - name: n_units
+        description: Số đơn vị sản phẩm (cộng quantity)
       - name: items_value_local
+        description: Giá trị hàng (giá × số lượng), tiền local
         tests:
           - ecom_min_value:
               arguments:
                 min_value: 0
+      - name: items_value_usd
+        description: Giá trị hàng quy USD
+      - name: avg_unit_price_local
+        description: Giá bán trung bình một đơn vị (đơn hợp lệ), tiền local
       - name: return_rate
+        description: Tỷ lệ đơn bị trả (đơn có trạng thái returned ÷ tổng đơn, 0–1)
         tests:
           - ecom_between:
               arguments:
                 min_value: 0
                 max_value: 1
-
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
   - name: sales__product_monthly
-    description: "1 dòng = 1 sản phẩm × 1 tháng đặt hàng. Doanh thu, số món: đơn hợp lệ."
+    description: '1 dòng = 1 sản phẩm × 1 tháng đặt hàng. Doanh thu, số món: đơn hợp lệ.'
     tests:
       - ecom_unique_combination:
           arguments:
-            columns: [market, product_key, sale_month]
+            columns:
+              - market
+              - product_key
+              - sale_month
     columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
       - name: product_key
-        tests: [not_null]
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+        tests:
+          - not_null
+      - name: sale_month
+        description: Tháng đặt đơn (ngày đầu tháng)
+      - name: title
+        description: Tên sản phẩm
+      - name: main_image_url
+        description: URL ảnh chính của sản phẩm
+      - name: category_l1
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+      - name: category_l2
+        description: Danh mục chung cấp 2
+      - name: currency
+        description: Mã tiền tệ ISO của số tiền *_local (BRL, GBP, VND, USD)
+      - name: n_orders
+        description: Số đơn
+      - name: n_units
+        description: Số đơn vị sản phẩm (cộng quantity)
       - name: items_value_local
+        description: Giá trị hàng (giá × số lượng), tiền local
         tests:
           - ecom_min_value:
               arguments:
                 min_value: 0
+      - name: items_value_usd
+        description: Giá trị hàng quy USD
+      - name: avg_unit_price_local
+        description: Giá bán trung bình một đơn vị (đơn hợp lệ), tiền local
+      - name: n_sellers
+        description: Số người bán khác nhau
+      - name: return_rate
+        description: Tỷ lệ đơn bị trả (đơn có trạng thái returned ÷ tổng đơn, 0–1)
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

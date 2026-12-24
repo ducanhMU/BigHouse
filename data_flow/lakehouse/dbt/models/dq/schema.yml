@@ -1,42 +1,109 @@
 version: 2
 models:
-- name: dq__daily
-  description: 1 dòng = ngày nạp (UTC) × nguồn × bảng × rule × action (blocked = cách ly P1, flagged = cờ P2/P3).
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - load_date
-        - source_system
-        - table_name
-        - rule
-        - action
-  columns: []
-- name: dq__injected_vs_detected
-  description: '1 dòng = lần chạy generator × kịch bản lỗi: đã chèn (manifest) ↔ đã về silver ↔ đã bắt. passed NULL khi chưa
-    có bản nào về.'
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - run_id
-        - scenario
-  columns: []
-- name: dq__reconciliation
-  description: 1 dòng = ngày × thị trường × kiểm tra đối soát (purchase có đơn, tiền USD nhất quán, trạng thái shop khớp lịch
-    sử).
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - check_date
-        - market
-        - check_name
-  columns: []
-- name: dq__freshness
-  description: '1 dòng = 1 bảng silver: lần ghi cuối và độ trễ so với mục tiêu (phút).'
-  columns:
-  - name: table_name
+  - name: dq__daily
+    description: 1 dòng = ngày nạp (UTC) × nguồn × bảng × rule × action (blocked = cách ly P1, flagged = cờ P2/P3).
     tests:
-    - unique
-    - not_null
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - load_date
+              - source_system
+              - table_name
+              - rule
+              - action
+    columns:
+      - name: load_date
+        description: Ngày nạp lô
+      - name: source_system
+        description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+      - name: table_name
+        description: Tên bảng
+      - name: rule
+        description: Mã luật chất lượng
+      - name: action
+        description: 'Cách xử lý: blocked (chặn, P1, dòng ở ecom__rejected) hoặc flagged (có cờ trong dq_flags, P2/P3)'
+      - name: n_rows_hit
+        description: Số dòng bị luật chạm
+      - name: n_rows_table
+        description: Tổng dòng của bảng trong ngày
+      - name: pct_rows
+        description: Tỷ lệ dòng bị chạm
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: dq__injected_vs_detected
+    description: '1 dòng = lần chạy generator × kịch bản lỗi: đã chèn (manifest) ↔ đã về silver ↔ đã bắt. passed NULL khi chưa có bản nào về.'
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - run_id
+              - scenario
+    columns:
+      - name: run_id
+        description: Mã lượt chạy generator
+      - name: run_date
+        description: Ngày lượt sinh
+      - name: scenario
+        description: Kịch bản lỗi (S-DUP, S-LATE, S-FUTURE, S-BOT, S-UNKPROD, S-NOID, S-BADNAME…)
+      - name: n_injected
+        description: Số dòng lỗi generator đã cố ý chèn
+      - name: n_found
+        description: Số dòng lỗi đã về tới silver
+      - name: n_detected
+        description: Số dòng hệ thống bắt được (bị chặn/gắn cờ)
+      - name: detection_rate
+        description: Bắt được ÷ đã chèn
+      - name: detection_rate_arrived
+        description: Bắt được ÷ đã về tới silver
+      - name: passed
+        description: Kiểm tra đạt
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: dq__reconciliation
+    description: 1 dòng = ngày × thị trường × kiểm tra đối soát (purchase có đơn, tiền USD nhất quán, trạng thái shop khớp lịch sử).
+    tests:
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - check_date
+              - market
+              - check_name
+    columns:
+      - name: check_date
+        description: Ngày kiểm
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: check_name
+        description: 'Phép đối soát: purchase_has_order (sự kiện purchase có đơn), order_value_usd_consistent (USD = local × tỷ giá), shop_status_history_matches_order (trạng thái cuối khớp lịch sử)'
+      - name: expected
+        description: Giá trị kỳ vọng
+      - name: actual
+        description: Giá trị thực tế
+      - name: diff
+        description: Chênh lệch
+      - name: passed
+        description: Kiểm tra đạt
+      - name: note
+        description: Ghi chú
+  - name: dq__freshness
+    description: '1 dòng = 1 bảng silver: lần ghi cuối và độ trễ so với mục tiêu (phút).'
+    columns:
+      - name: table_name
+        description: Tên bảng
+        tests:
+          - unique
+          - not_null
+      - name: target_minutes
+        description: Hạn độ tươi (phút)
+      - name: last_ingest_ts
+        description: Lần nạp bronze cuối
+      - name: last_silver_ts
+        description: Lần ghi silver cuối
+      - name: n_rows
+        description: Số dòng của bảng
+      - name: minutes_since_silver
+        description: Số phút kể từ lần ghi silver cuối
+      - name: is_fresh
+        description: Còn trong hạn
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)

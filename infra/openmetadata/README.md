@@ -20,4 +20,5 @@ Khoá ký JWT riêng ở `secrets/om_*.der`; `OM_FERNET_KEY` mã hoá mật kh�
 ## Mở rộng
 - **Thêm nguồn DB để gắn tag điều khiển ingestion:** thêm vào `data_flow/ingestion/openmetadata/dang_ky_nguon.py` rồi chạy (dùng tài khoản **chỉ đọc** `nifi_src`). Chỉ bật Metadata ingestion; **không** bật Profiler/Data Quality lên DB nguồn production.
 - **Bot cho NiFi / chatbot:** `python3 infra/openmetadata/tao_bot.py` tạo `nifi-bot`, `serving-catalog-bot` (chỉ đọc) và ghi token vào `.env`.
-- **Mô tả + lineage cho chatbot:** `python3 infra/openmetadata/lam_giau_catalog.py` (quét lakehouse, đọc kết quả dbt từ `s3://warehouse/dbt-artifacts/`, nối lineage nguồn → bronze → silver).
+- **Mô tả + lineage cho chatbot:** `python3 infra/openmetadata/lam_giau_catalog.py` (quét lakehouse, đọc kết quả dbt từ `s3://warehouse/dbt-artifacts/`, nối lineage nguồn → bronze → silver, ghi mô tả bảng không qua dbt).
+- **Sửa mô tả bảng/cột:** gold (model dbt), silver (source `models/sales/sources.yml`) và seed sửa ở yml của dbt, lên OpenMetadata sau lượt `infra__dbt__openmetadata` (02:45) + pipeline dbt (03:20). Bronze và bảng gold do Spark ML ghi sửa ở `infra/openmetadata/mo_ta_cot.py`, rồi chạy `python3 infra/openmetadata/nap_mo_ta.py` (`--xem` để chỉ đếm).

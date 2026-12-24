@@ -1,69 +1,178 @@
 version: 2
 models:
-- name: cx__review_sentiment
-  description: 1 dòng = 1 review mọi nguồn (Olist pt, shop/Amazon en; Amazon market EXT không có đơn). sentiment_* do mô hình
-    điền ở silver, NULL nếu chưa chạy.
-  columns:
-  - name: review_key
+  - name: cx__review_sentiment
+    description: 1 dòng = 1 review mọi nguồn (Olist pt, shop/Amazon en; Amazon market EXT không có đơn). sentiment_* do mô hình điền ở silver, NULL nếu chưa chạy.
+    columns:
+      - name: review_key
+        description: Khoá review dạng <source_system>:<mã review>
+        tests:
+          - unique
+          - not_null
+      - name: source_system
+        description: 'Hệ thống nguồn: olist (BR), uci_retail (UK), shop (VN/US), amazon, bitext, generator'
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: order_key
+        description: Khoá đơn dạng <source_system>:<mã đơn nguồn>
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+      - name: customer_key
+        description: Khoá khách dạng <source_system>:<mã khách>; Olist dùng customer_unique_id
+      - name: product_title
+        description: 'Tên sản phẩm (Olist không có tên: ''Olist <danh mục> #<mã>'')'
+      - name: category_l1
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+      - name: category_l2
+        description: Danh mục chung cấp 2
+      - name: rating
+        description: 1–5
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 1
+                max_value: 5
+      - name: title
+        description: Tên/tiêu đề
+      - name: body
+        description: Nội dung review
+      - name: language
+        description: Ngôn ngữ văn bản (en, pt, vi)
+      - name: created_ts
+        description: Thời điểm tạo (UTC)
+      - name: created_date_local
+        description: Ngày tạo theo giờ địa phương của thị trường
+      - name: review_month
+        description: Tháng viết review
+      - name: helpful_votes
+        description: Số lượt đánh giá 'hữu ích'
+      - name: is_verified_purchase
+        description: Review từ người đã mua (Amazon verified purchase)
+      - name: sentiment_label
+        description: 'Cảm xúc theo nội dung: positive / neutral / negative (M1 hoặc lexicon-pt-v1)'
+      - name: sentiment_score
+        description: Điểm cảm xúc −1 (rất tiêu cực) … 1 (rất tích cực)
+      - name: sentiment_model
+        description: 'Mô hình đã chấm cảm xúc: m1-lr-<phiên bản> (tiếng Anh) hoặc lexicon-pt-v1 (tiếng Bồ Đào Nha)'
+      - name: aspects
+        description: Khía cạnh được nhắc tới trong review — chưa tính, hiện luôn NULL (để dành)
+      - name: is_rating_text_mismatch
+        description: Số sao và nội dung ngược nhau (4–5 sao mà chê, hoặc 1–2 sao mà khen)
+      - name: is_late
+        description: Đơn của review giao trễ
+      - name: delay_days
+        description: Số ngày giao trễ của đơn
+      - name: rating_label
+        description: 'Nhãn suy từ rating: 1–2 negative, 3 neutral, 4–5 positive'
+      - name: is_synthetic
+        description: Dữ liệu do generator sinh (VN/US, clickstream BR/UK), không phải dữ liệu thật
+      - name: has_dq_flags
+        description: Dòng silver nguồn có ít nhất một cờ chất lượng
+      - name: _src_ts
+        description: _silver_ts của dòng silver nguồn; model incremental dùng để chỉ lấy phần mới
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: cx__product_sentiment_monthly
+    description: 1 dòng = sản phẩm × tháng review. pct_negative theo nhãn mô hình, chưa có thì theo rating <= 2.
     tests:
-    - unique
-    - not_null
-  - name: rating
-    description: 1–5
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - product_key
+              - review_month
+    columns:
+      - name: product_key
+        description: 'Khoá sản phẩm dạng <source_system>:<mã sản phẩm nguồn> (Amazon/shop: asin)'
+      - name: review_month
+        description: Tháng viết review
+      - name: product_title
+        description: 'Tên sản phẩm (Olist không có tên: ''Olist <danh mục> #<mã>'')'
+      - name: category_l1
+        description: Danh mục chung cấp 1 (dùng chung mọi thị trường, ví dụ home_kitchen); unknown nếu chưa gán được
+      - name: markets
+        description: Các thị trường liên quan
+      - name: n_reviews
+        description: Số review
+      - name: avg_rating
+        description: Số sao trung bình
+      - name: pct_negative
+        description: Tỷ lệ review tiêu cực
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: avg_sentiment_score
+        description: Điểm cảm xúc trung bình (−1…1)
+      - name: top_aspect
+        description: Khía cạnh được nhắc nhiều nhất trong tháng — hiện NULL vì aspects chưa tính
+      - name: avg_rating_change
+        description: Chênh số sao trung bình so với tháng có review trước đó
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: cx__tickets_daily
+    description: 1 dòng = thị trường × ngày tạo ticket (giờ địa phương) × intent dự đoán ('unclassified' nếu chưa có mô hình M2).
     tests:
-    - ecom_between:
-        arguments:
-          min_value: 1
-          max_value: 5
-  - name: rating_label
-    description: 'Nhãn suy từ rating: 1–2 negative, 3 neutral, 4–5 positive'
-- name: cx__product_sentiment_monthly
-  description: 1 dòng = sản phẩm × tháng review. pct_negative theo nhãn mô hình, chưa có thì theo rating <= 2.
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - product_key
-        - review_month
-  columns:
-  - name: pct_negative
-    description: Tỷ lệ review tiêu cực
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - ticket_date
+              - intent
+    columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: ticket_date
+        description: Ngày tạo ticket (giờ địa phương)
+      - name: intent
+        description: Intent do M2 đoán; unclassified nếu chưa chấm
+      - name: n_tickets
+        description: Số ticket CSKH
+      - name: pct_linked_order
+        description: Tỷ lệ ticket trích được mã đơn
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: pct_late_order
+        description: 'Trong ticket có đơn: tỷ lệ đơn giao trễ'
+      - name: avg_sentiment_score
+        description: Điểm cảm xúc trung bình (−1…1)
+      - name: n_high_urgency
+        description: Số ticket mức khẩn high
+      - name: n_medium_urgency
+        description: Số ticket mức khẩn medium
+      - name: n_low_urgency
+        description: Số ticket mức khẩn low
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
+  - name: cx__late_delivery_impact
+    description: 1 dòng = thị trường × khoảng trễ của đơn đã giao (on_time, 1-3, 4-7, >7 ngày).
     tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
-- name: cx__tickets_daily
-  description: 1 dòng = thị trường × ngày tạo ticket (giờ địa phương) × intent dự đoán ('unclassified' nếu chưa có mô hình
-    M2).
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - market
-        - ticket_date
-        - intent
-  columns:
-  - name: pct_linked_order
-    description: Tỷ lệ ticket trích được mã đơn
-    tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
-- name: cx__late_delivery_impact
-  description: 1 dòng = thị trường × khoảng trễ của đơn đã giao (on_time, 1-3, 4-7, >7 ngày).
-  tests:
-  - ecom_unique_combination:
-      arguments:
-        columns:
-        - market
-        - delay_bucket
-  columns:
-  - name: repurchase_rate
-    description: Tỷ lệ đơn mà khách có đơn hợp lệ sau đó
-    tests:
-    - ecom_between:
-        arguments:
-          min_value: 0
-          max_value: 1
+      - ecom_unique_combination:
+          arguments:
+            columns:
+              - market
+              - delay_bucket
+    columns:
+      - name: market
+        description: 'Thị trường: BR (Brazil), UK (Anh), VN (Việt Nam), US (Mỹ); EXT = review Amazon ngoài 4 thị trường'
+      - name: delay_bucket
+        description: 'Nhóm trễ: on_time (≤ 0 ngày), 1-3, 4-7, >7 ngày'
+      - name: n_orders
+        description: Số đơn
+      - name: avg_review_rating
+        description: Số sao review trung bình
+      - name: pct_negative_review
+        description: Tỷ lệ review 1–2 sao
+      - name: pct_with_ticket
+        description: Tỷ lệ đơn có ticket CSKH
+      - name: repurchase_rate
+        description: Tỷ lệ đơn mà khách có đơn hợp lệ sau đó
+        tests:
+          - ecom_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: _gold_ts
+        description: Thời điểm dbt/Spark dựng dòng gold (UTC)
