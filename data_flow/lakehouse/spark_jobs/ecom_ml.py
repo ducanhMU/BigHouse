@@ -20,7 +20,7 @@ from pyspark.ml.classification import LogisticRegression
 from pyspark.ml.clustering import LDA
 from pyspark.ml.evaluation import MulticlassClassificationEvaluator
 from pyspark.ml.feature import (CountVectorizer, HashingTF, IDF, IndexToString, NGram, RegexTokenizer,
-                                StopWordsRemover, StringIndexer, VectorAssembler)
+                                StopWordsRemover, StringIndexer, StringIndexerModel, VectorAssembler)
 from pyspark.ml.functions import vector_to_array
 from pyspark.sql import functions as F
 
@@ -191,10 +191,13 @@ def tai(ten):
     a = active(ten)
     if not a:
         bao(f"  {ten}: chưa có bản active, bỏ qua chấm")
-        return None, None
+        return None, None, None
     # Nạp bằng JVM: PipelineModel.load của PySpark đọc metadata bằng sc.textFile().first() = RDD Python trên executor
     # (Python 3.10 ≠ driver 3.12 ⇒ PYTHON_VERSION_MISMATCH).
-    return PipelineModel._from_java(spark._jvm.org.apache.spark.ml.PipelineModel.load(a[1])), f"{ten}-{a[0]}"
+    m = PipelineModel._from_java(spark._jvm.org.apache.spark.ml.PipelineModel.load(a[1]))
+    # Bỏ StringIndexer khi chấm (nó đòi cột nhãn); nhãn lấy từ chính stage đó, IndexToString ở cuối đã mang sẵn.
+    si = [st for st in m.stages if isinstance(st, StringIndexerModel)][0]
+    return PipelineModel(stages=[st for st in m.stages if st is not si]), f"{ten}-{a[0]}", si.labels
 
 
 def xac_suat(df, labels, ten_lop):
@@ -211,10 +214,9 @@ def merge(bang, khoa, df, cot):
 
 
 def score_m1_reviews():
-    m, ten = tai("m1-lr")
+    m, ten, labels = tai("m1-lr")
     if not m:
         return
-    labels = m.stages[7].labels
     r = (spark.table(t("ecom__reviews"))
          .where(f"language = 'en' AND coalesce(sentiment_model, '') <> '{ten}' "
                 "AND coalesce(body, title) IS NOT NULL")
@@ -270,8 +272,8 @@ def score_lexicon_pt():
 
 
 def score_tickets():
-    m2, ten2 = tai("m2-lr")
-    m1, ten1 = tai("m1-lr")
+    m2, ten2, _ = tai("m2-lr")
+    m1, ten1, labels1 = tai("m1-lr")
     if not m2:
         return
     tk = (spark.table(t("ecom__support_tickets"))
@@ -288,7 +290,7 @@ def score_tickets():
     cot = ["intent_pred", "intent_confidence", "intent_model", "intent_group"]
     out = p2.withColumn("intent_model", F.lit(ten2))
     if m1:
-        labels = m1.stages[7].labels
+        labels = labels1
         out = (m1.transform(out.withColumnRenamed("intent_group", "__ig").withColumnRenamed("intent_pred", "__ip"))
                .withColumn("__p", vector_to_array("probability"))
                .withColumnRenamed("__ig", "intent_group").withColumnRenamed("__ip", "intent_pred"))
@@ -302,7 +304,7 @@ def score_tickets():
 def score_m3_uci():
     """Sản phẩm UCI mà luật từ khoá không gán được (và các sản phẩm mô hình đã gán): đoán lại hết mỗi lượt (vài nghìn),
     chỉ MERGE dòng đổi nhãn. Bảng ecom__product_category_pred để job UCI giữ nhãn mô hình khi dựng lại sản phẩm."""
-    m, ten = tai("m3-lr")
+    m, ten, _ = tai("m3-lr")
     if not m:
         return
     nguong = 0.45
