@@ -4,6 +4,7 @@
 > Mục đích: đọc một lượt là hiểu hệ thống gồm những gì, dữ liệu đi qua đâu, ai làm gì, khi nào chạy và xem ở đâu.
 > Thiết kế dữ liệu gốc (đã chốt 05/12) nằm ở [data_flow/data_design/](../data_flow/data_design/README.md); bản này mô tả cái đã dựng.
 > Thiết kế cơ sở dữ liệu (bảng, khoá, cột): [thiet-ke-csdl.md](thiet-ke-csdl.md).
+> Đọc thêm: [kết nối giữa các thành phần](ket-noi-thanh-phan.md) · [giải thích dashboard](giai-thich-dashboard.md) · [tra cứu sự cố](tra-cuu-su-co.md) · [thuật ngữ](thuat-ngu.md).
 
 **Mục lục**
 1. [Bài toán](#1-bài-toán)
