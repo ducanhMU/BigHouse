@@ -1,3 +1,4 @@
+{{ config(tags=['nang']) }}
 -- Sản phẩm × tháng review: số review, rating TB, % tiêu cực (theo nhãn mô hình, chưa có thì theo rating <= 2),
 -- khía cạnh nhắc nhiều nhất, chênh rating TB so với tháng trước.
 with b as (

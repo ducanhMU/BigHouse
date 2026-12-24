@@ -10,10 +10,10 @@ Thiết kế: [data_design/](../../data_flow/data_design/) 00–05. Code: `data_
 | `ecom__p0__olist_batch` | chạy tay | `ecom_silver__olist.py` (có sẵn) | `olist__*` → customers, sellers, products, orders, items, payments, reviews, geolocation, category_map |
 | `ecom__silver__uci` | Asset `bronze/uci_retail__invoices` | `ecom_silver__uci.py` | hoá đơn UK → customers, products, category_map, orders, order_items, returns |
 | `ecom__silver__amazon` | Asset `bronze/amazon__*` | `ecom_silver__amazon.py` | metadata → products (`amazon:<asin>`, catalog shop), category_map; review → reviews (EXT, tăng dần) |
-| `ecom__silver__shop` | `10 * * * *` | `ecom_silver__shop.py` | `shop__*` + Kafka trạng thái → customers, orders, items, payments, returns, reviews, sellers, order_status_history |
+| `ecom__silver__shop` | `10 * * * *` (bronze shop nạp phút 05, tag `Ingest.Hourly`) | `ecom_silver__shop.py` | `shop__*` + Kafka trạng thái → customers, orders, items, payments, returns, reviews, sellers, order_status_history |
 | `ecom__silver__events` | `25 * * * *` | `ecom_silver__events.py` | GA4 → events, event_items, event_receipts, sessions |
 | `ecom__silver__support` | `40 * * * *` | `ecom_silver__support.py` | ticket, Bitext, manifest → support_tickets, support_kb, generator_runs/injected/ticket_labels |
-| `ecom__gold__chu_de` | Asset silver bất kỳ | `dbt build` | gold: sales, ops, funnel, journey, cx, search, ml, dq |
+| `ecom__gold__chu_de` | Asset silver bất kỳ | `dbt build` (pool `trino`, 1 slot) | gold: sales, ops, funnel, journey, cx, search, ml, dq |
 
 Hàm dùng chung: `spark_jobs/ecom_chung.py` (đọc bronze, cờ, cách ly, MERGE, đối soát, tỷ giá, `_checkpoint`).
 
@@ -70,3 +70,53 @@ Job đọc silver theo thứ tự `dev_<tên>` rồi mới đến `silver`, nên
   - Mọi job silver đối soát `OK`, `dbt build` đạt 131/131.
   - `dq__injected_vs_detected` bắt đủ các kịch bản đã về: S-BADNAME 19/19, S-BOT 9/9, S-FUTURE 17/17, S-NOID 13/13, S-ORPHAN 20/20, S-UNKPROD 20/20, S-DUP 144/144.
   - S-LATE chưa về vì gửi trễ tới 48 giờ.
+- Thứ tự lần đầu quan trọng thật: 23/12 events chạy lúc 12:4x, trước khi có tỷ giá (13:07) và sản phẩm Amazon (13:05), nên 1,4 triệu sự kiện bị gắn R-ALL-08 và 3,4 triệu item bị gắn R-EVT-07. Bảng events chỉ thêm mới (PR-12), nên cờ không tự gỡ. 24/12 đã dựng lại: `DELETE` 4 bảng `ecom__events`, `ecom__event_items`, `ecom__event_receipts`, `ecom__sessions`, xoá dòng `ecom_silver__events` trong `silver._checkpoint`, rồi trigger DAG.
+
+## 5. Hiệu năng Trino (sự cố 23/12)
+
+23/12 Trino chết 6 lần vì hết heap (`OutOfMemoryError: Java heap space`). Lúc đó heap là 3G, dbt chạy 4 luồng, và DAG Olist với DAG gold chạy dbt cùng lúc. Thủ phạm là `cx__review_sentiment` và `ml__review_training`: mỗi model chép 4,2–4,7 triệu review kèm text. Chạy riêng một model, heap đã lên khoảng 3,1 GB; chạy song song hai model thì lên khoảng 4,9 GB. Bộ nhớ query mà Trino quản lý chỉ ghi nhận khoảng 1,5 GB, phần còn lại là bộ đệm ghi Parquet nằm ngoài giới hạn.
+
+Đã sửa:
+
+| Việc | Giá trị |
+|---|---|
+| Heap / container | `-Xmx6G`, `mem_limit: 8g` (`infra/trino`) |
+| Bộ nhớ 1 query | `query.max-memory(-per-node)=2GB` |
+| Luồng dbt (prod) | 4 → 2 |
+| Pool Airflow `trino` | 1 slot cho mọi task dbt (gold, Olist, seed): không bao giờ có 2 lượt dbt cùng lúc |
+| 2 model review | `incremental` merge theo `review_key`, lọc `_silver_ts` mới: lượt hằng giờ MERGE vài dòng trong 4–7 s thay vì CTAS 40–60 s |
+
+Đo 24/12 (đã sửa): toàn bộ gold 29 model với 2 luồng có heap đỉnh 3,75/6 GB; 8 dashboard (71 chart, `force`) có heap đỉnh 3,3 GB.
+
+Dựng lại toàn bộ 2 model review (chạy riêng, đừng để chung lượt với gold đang chạy):
+
+```bash
+docker compose exec -T airflow-scheduler bash -c 'cd $DBT_PROJECT_DIR && /opt/dbt-venv/bin/dbt run -s cx__review_sentiment ml__review_training --full-refresh'
+```
+
+Job ML (M1) điền `sentiment_*` vào `ecom__reviews` thì phải ghi lại `_silver_ts`, nếu không gold incremental sẽ không thấy thay đổi.
+
+Theo dõi: Grafana/Prometheus có `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` (job `trino`). Lưu ý giá trị này gồm cả rác chưa GC, nên cao hơn mức thực cần. Trino chết thì log có `Terminating due to java.lang.OutOfMemoryError`.
+
+## 6. Dashboard Superset
+
+8 dashboard theo `data_design/05 §11`. Script dựng lại được, chỉ sửa chart có tên trong script và không đụng dashboard P0 của Olist:
+
+```bash
+make superset-dashboards      # = infra/superset/dashboards/tao_dashboard.py + kiem_chart.py (chạy truy vấn của mọi chart)
+```
+
+| Slug | Nội dung |
+|---|---|
+| `tong-quan` | Doanh thu USD, số đơn, AOV, % giao trễ; doanh thu theo tháng × thị trường; top danh mục; tóm tắt thị trường |
+| `ban-hang-thi-truong` | Đơn theo tuần, khách mới, top sản phẩm/người bán, % giao trễ theo tháng, đơn theo vùng |
+| `pheu-tim-kiem` | Phễu 6 bước, tỷ lệ chuyển đổi theo thị trường × thiết bị, nguồn truy cập, từ khoá (cả không ra kết quả), sản phẩm xem nhiều mua ít |
+| `hanh-trinh-khach` | RFM, nguồn chạm đầu, ngày từ phiên đầu tới khi mua, top khách |
+| `tieng-noi-khach-hang` | Review theo tháng/cảm xúc, danh mục bị chê, giao trễ ↔ đánh giá, ticket theo intent/mức khẩn |
+| `giao-hang-tra-hang` | Ngày giao TB/P90, % trễ theo vùng, trả hàng theo danh mục/lý do, trạng thái và thời gian xử lý đơn |
+| `chat-luong-du-lieu` | Độ tươi bảng silver, đối soát chưa đạt, luật DQ, lỗi chèn ↔ phát hiện (generator) |
+| `mo-hinh-ml` | Tập huấn luyện M1–M3, đặc trưng phiên, độ chính xác M2 trên ticket thật |
+
+Bộ lọc gốc "Thị trường" và "Thời gian" áp lên mọi chart có cột cùng tên. Cache chart là 1 giờ. Ba dataset ảo (`v_funnel_buoc`, `v_review_thang`, `v_ml_tap_huan_luyen`) và `v_dq_kich_ban_moi_nhat` được khai trong script.
+
+Đặc điểm dữ liệu khi đọc biểu đồ: UK nằm trong 2009–2011, BR trong 2016–2018, còn VN/US là dữ liệu sống từ 23/12/2026. Biểu đồ theo thời gian vì vậy có ba cụm rời nhau; chọn một thị trường để xem gọn. Intent ticket hiện là `unclassified` và `sentiment_*` để trống cho tới khi có job ML M1/M2.

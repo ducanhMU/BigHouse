@@ -14,8 +14,8 @@ ecom__customers, ecom__products, ecom__category_map, ecom__orders, ecom__order_i
 """
 import argparse
 
-from ecom_chung import (F, Window, bao, bat_dau, dedupe, finish, flags, ket_thuc, latest_per_file, raw, reject, s,
-                        tech_cols, ts_local, usd, with_fx, write_merge)
+from ecom_chung import (F, Window, bao, bat_dau, dedupe, doc_silver, finish, flags, ket_thuc, latest_per_file, raw,
+                        reject, s, tech_cols, ts_local, usd, with_fx, write_merge)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--target-schema", default=None)
@@ -118,13 +118,24 @@ pstats = prod_rows.groupBy("__code").agg(
     F.max("_ingest_ts").alias("_ingest_ts"), F.max("_source").alias("_source"), F.max("_batch_id").alias("_batch_id"),
     F.percentile_approx(F.when(F.col("__p") > 0, F.col("__p")), 0.5).alias("__median_price"))
 l1, l2 = danh_muc(F.col("title"))
-products = (pstats.join(best, "__code", "left")
-            .withColumn("category_l1", l1).withColumn("category_l2", l2)
+# M3 (ecom_ml.py): sản phẩm luật từ khoá không gán được thì lấy nhãn mô hình đã đoán, nếu có
+pred = doc_silver("ecom__product_category_pred")
+products = pstats.join(best, "__code", "left").withColumn("category_l1", l1).withColumn("category_l2", l2) \
+    .withColumn("mapping_method", F.lit("keyword"))
+if pred is not None:
+    pred = pred.select(F.regexp_replace("product_key", f"^{SRC}:", "").alias("__code"),
+                       F.col("category_l1").alias("__m3"))
+    products = (products.join(pred, "__code", "left")
+                .withColumn("mapping_method", F.when((F.col("category_l1") == "unknown") & F.col("__m3").isNotNull(),
+                                                     F.lit("model")).otherwise(F.col("mapping_method")))
+                .withColumn("category_l1", F.when(F.col("mapping_method") == "model", F.col("__m3"))
+                            .otherwise(F.col("category_l1"))))
+products = (products
             .select(key(F.col("__code")).alias("product_key"), F.lit(SRC).alias("source_system"),
                     F.lit(MARKET).alias("market"), F.col("__code").alias("source_product_id"), "title",
                     F.lit(None).cast("string").alias("brand"), F.lit(None).cast("string").alias("main_image_url"),
                     F.lit(None).cast("string").alias("source_category"), "category_l1", "category_l2",
-                    F.lit("keyword").alias("mapping_method"),
+                    "mapping_method",
                     F.col("__median_price").cast("decimal(14,2)").alias("list_price_local"), "n_descriptions",
                     "first_seen_ts", F.lit(False).alias("is_synthetic"),
                     flags((F.col("n_descriptions") > 1, "PR-15"), (F.col("title").isNull(), "R-PRD-04"),
@@ -133,11 +144,13 @@ products = (pstats.join(best, "__code", "left")
 finish("ecom__products", TB, None, products, None, ["product_key"], xoa_khac=f"source_system = '{SRC}'",
        note=" sản phẩm")
 
-cmap = (products.groupBy("category_l1", "category_l2").agg(F.count("*").alias("n_products"))
+cmap = (products.groupBy("category_l1", "category_l2").agg(F.count("*").alias("n_products"),
+                                                             F.max("mapping_method").alias("mapping_method"))
         .select(F.lit(SRC).alias("source_system"), F.lit(MARKET).alias("market"),
                 F.concat_ws(">", "category_l1", "category_l2").alias("source_category"), "category_l1", "category_l2",
-                F.lit("keyword").alias("mapping_method"),
-                F.when(F.col("category_l1") == "unknown", 0.0).otherwise(0.6).alias("mapping_confidence"),
+                "mapping_method",
+                F.when(F.col("category_l1") == "unknown", 0.0).when(F.col("mapping_method") == "model", 0.45)
+                 .otherwise(0.6).alias("mapping_confidence"),
                 "n_products", F.array().cast("array<string>").alias("dq_flags"),
                 F.lit(None).cast("timestamp").alias("_ingest_ts"), F.lit("rule:uci_keywords").alias("_source"),
                 F.lit(None).cast("string").alias("_batch_id"), F.current_timestamp().alias("_silver_ts")))

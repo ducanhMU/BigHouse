@@ -28,11 +28,19 @@ with DAG(
     doc_md=__doc__,
     default_args={"retries": 1, "retry_delay": timedelta(minutes=2)},
 ) as dag:
+    # Model tag "nang" (review 4–5 triệu dòng có text) chạy 1 luồng trước: 2 model này song song từng đẩy heap Trino
+    # lên ~4,9 GB (docs/huong-dan/thong-luong-silver-gold.md §5). Pool trino 1 slot: không để 2 lượt dbt cùng lúc.
+    dbt_nang = BashOperator(
+        task_id="dbt_nang",
+        bash_command="/opt/dbt-venv/bin/dbt build --select tag:nang --threads 1 --project-dir $DBT_PROJECT_DIR",
+        pool="trino",
+    )
     dbt_gold = BashOperator(
         task_id="dbt_gold",
-        bash_command=f"/opt/dbt-venv/bin/dbt build --select {' '.join(TOPICS)} --project-dir $DBT_PROJECT_DIR",
+        bash_command=f"/opt/dbt-venv/bin/dbt build --select {' '.join(TOPICS)} --exclude tag:nang "
+                     "--project-dir $DBT_PROJECT_DIR",
         outlets=[Asset(f"iceberg://lakehouse/gold/{t}") for t in TOPICS],
-        pool="trino",  # 1 slot: không để 2 lượt dbt cùng đè heap Trino
+        pool="trino",
     )
     check_gold = SQLCheckOperator(
         task_id="check_gold",
@@ -43,4 +51,4 @@ with DAG(
                  = (SELECT sum(n_orders) FROM iceberg.gold.sales__daily)
         """,
     )
-    dbt_gold >> check_gold
+    dbt_nang >> dbt_gold >> check_gold

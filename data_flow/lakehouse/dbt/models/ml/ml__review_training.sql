@@ -1,5 +1,5 @@
 {{ config(materialized='incremental', incremental_strategy='merge', unique_key='review_key',
-          on_schema_change='append_new_columns') }}
+          on_schema_change='append_new_columns', tags=['nang']) }}
 -- Incremental (24/12/2026): 4,2 triệu dòng text; lần sau chỉ MERGE review có _silver_ts mới.
 -- Review sau này bị gắn R-REV-02/03 vẫn nằm lại tới lần --full-refresh (hiếm: review Amazon không sửa).
 -- Dữ liệu huấn luyện M1 (cảm xúc 3 lớp) từ review Amazon thật (data_design/03 §6): nhãn từ rating (1–2 negative,

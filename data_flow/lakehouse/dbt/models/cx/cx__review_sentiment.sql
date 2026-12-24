@@ -1,5 +1,5 @@
 {{ config(materialized='incremental', incremental_strategy='merge', unique_key='review_key',
-          on_schema_change='append_new_columns') }}
+          on_schema_change='append_new_columns', tags=['nang']) }}
 -- Incremental (24/12/2026): bản full 4,6 triệu dòng có text làm heap Trino đỉnh ~3,1 GB, chạy hằng giờ là phí.
 -- Lần sau chỉ MERGE review/đơn/sản phẩm có _silver_ts mới (job ML điền sentiment phải ghi lại _silver_ts).
 -- Dựng lại toàn bộ: dbt run -s cx__review_sentiment --full-refresh

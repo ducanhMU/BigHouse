@@ -11,7 +11,7 @@ DB nguồn ──────► NiFi bronze__db_openmetadata ──┴─► br
 | Luồng | Nguồn | Script | Khi nào chạy |
 |---|---|---|---|
 | File | ECB, UCI, Bitext, Amazon metadata, Amazon reviews; ticket và manifest của generator | `data_flow/ingestion/nifi_flows/file_landing.py` | Quét `landing` mỗi 5 phút, chỉ nạp file mới |
-| DB | Bảng có tag `Ingest.Daily` trên OpenMetadata (9 bảng Olist, 6 bảng `shop`) | `data_flow/ingestion/nifi_flows/om_db.py` | 03:30 UTC = 10:30 giờ VN |
+| DB | Bảng có tag `Ingest.Daily` (9 bảng Olist) hoặc `Ingest.Hourly` (6 bảng `shop`, từ 24/12) trên OpenMetadata | `data_flow/ingestion/nifi_flows/om_db.py` | Daily 03:30 UTC = 10:30 giờ VN; Hourly phút 05 mỗi giờ |
 | Kafka | `web.ga4.events`, `shop.oms.order_status` | `data_flow/ingestion/nifi_flows/kafka_stream.py` | Liên tục, gom lô 5 phút |
 
 ## Cài lần đầu
@@ -72,7 +72,7 @@ Kiểm toàn bộ phần file bất cứ lúc nào: `python3 data_flow/ingestion
 
 ## Thêm nguồn
 
-**Thêm bảng của DB đã có** — không sửa code. OpenMetadata → Explore → bảng nguồn → thêm tag `Ingest.Daily` và điền Custom Properties:
+**Thêm bảng của DB đã có** — không sửa code. OpenMetadata → Explore → bảng nguồn → thêm tag `Ingest.Daily` (hoặc `Ingest.Hourly`) và điền Custom Properties:
 
 | Property | Giá trị |
 |---|---|
