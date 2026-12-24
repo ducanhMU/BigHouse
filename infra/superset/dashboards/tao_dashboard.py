@@ -149,8 +149,26 @@ group by 1, 2, 3, 4, 5, 6""",
     "v_ml_model_runs": """
 select model_name, version, trained_at, train_rows, is_active, model_uri, params,
        element_at(metrics, 'f1_macro') as f1_macro, element_at(metrics, 'accuracy') as accuracy,
-       element_at(metrics, 'n_classes') as n_classes
+       element_at(metrics, 'n_classes') as n_classes, element_at(metrics, 'auc') as auc,
+       element_at(metrics, 'precision_at_10') as precision_at_10,
+       element_at(metrics, 'precision_at_10_popular') as precision_at_10_popular
 from gold.ml__model_runs""",
+    "v_m5_nhom_diem": """
+select market, converted, p_purchase,
+       format('%.1f–%.1f', floor(p_purchase * 10) / 10, floor(p_purchase * 10) / 10 + 0.1) as nhom_diem
+from gold.ml__session_purchase_scores""",
+    "v_reco_top_sp": """
+select r.market, r.product_key, coalesce(p.title, r.product_key) as title, count(*) as n_khach
+from gold.reco__user_top_n r left join silver.ecom__products p on p.product_key = r.product_key
+group by 1, 2, 3""",
+    "v_reco_tuong_tu": """
+with hot as (select product_key, count(*) as n from gold.reco__interactions group by 1 order by 2 desc limit 30)
+select coalesce(p1.title, s.product_key) as san_pham, s.rank, coalesce(p2.title, s.similar_product_key) as tuong_tu,
+       s.score, h.n * 100 - s.rank as thu_tu
+from gold.reco__item_similar s join hot h on h.product_key = s.product_key
+left join silver.ecom__products p1 on p1.product_key = s.product_key
+left join silver.ecom__products p2 on p2.product_key = s.similar_product_key
+where s.rank <= 3""",
     "v_ml_tap_huan_luyen": """
 select 'M1 cảm xúc review' as bai_toan, label as nhan, split, count(*) as n from gold.ml__review_training group by 2, 3
 union all
@@ -351,10 +369,22 @@ SPEC = [
                [m("SUM(n_tickets)", "Ticket"), m("SUM(n_predicted)", "Đã dự đoán"),
                 m("SUM(n_correct)*1.0/NULLIF(SUM(n_predicted),0)", "Độ chính xác")], w=5, h=40),
          table("Các lần huấn luyện (gold.ml__model_runs)", "v_ml_model_runs",
-               columns=["model_name", "version", "is_active", "train_rows", "f1_macro", "accuracy", "n_classes",
-                        "trained_at"], order="trained_at", limit=40, w=7, h=40,
-               fmt={"f1_macro": {"d3NumberFormat": ".3f"}, "accuracy": {"d3NumberFormat": ".3f"},
-                    "train_rows": {"d3NumberFormat": ",d"}})],
+               columns=["model_name", "version", "is_active", "train_rows", "f1_macro", "accuracy", "auc",
+                        "precision_at_10", "precision_at_10_popular", "trained_at"],
+               order="trained_at", limit=40, w=7, h=40,
+               fmt={c: {"d3NumberFormat": ".3f"} for c in ("f1_macro", "accuracy", "auc", "precision_at_10",
+                                                            "precision_at_10_popular")}
+               | {"train_rows": {"d3NumberFormat": ",d"}})],
+        [cat_bar("M5: đặc trưng quan trọng (GBT, phiên có mua)", "ml__m5_feature_importance", "feature",
+                 [m("SUM(importance)", "Độ quan trọng")], limit=12, horizontal=True, w=6, fmt=".1%"),
+         cat_bar("M5: tỷ lệ mua thật theo nhóm điểm (phiên 3 ngày gần nhất)", "v_m5_nhom_diem", "nhom_diem",
+                 [m("AVG(CASE WHEN converted THEN 1e0 ELSE 0e0 END)", "Tỷ lệ mua thật")], limit=0, fmt=PCT, w=6,
+                 sort_metric=False)],
+        [cat_bar("M6: sản phẩm được gợi ý cho nhiều khách nhất", "v_reco_top_sp", "title",
+                 [m("SUM(n_khach)", "Số khách")], limit=15, horizontal=True, w=6),
+         table("M6: sản phẩm tương tự (ALS, 30 sản phẩm nhiều tương tác nhất)", "v_reco_tuong_tu",
+               columns=["san_pham", "rank", "tuong_tu", "score"], order="thu_tu", limit=90, w=6, h=50,
+               fmt={"score": {"d3NumberFormat": ".3f"}})],
     ]),
 ]
 

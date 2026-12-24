@@ -203,10 +203,11 @@ def train_m4():
 
 
 # ------------------------------------------------------------------ M5: phiên có mua (GBT)
-M5_SO = ["start_hour_local", "start_dow_local", "duration_s", "n_events", "n_page_views", "n_searches",
-         "n_zero_result_searches", "n_items_viewed", "n_distinct_products_viewed", "avg_viewed_price_usd",
-         "n_add_to_cart", "is_logged_in", "is_returning"]
-M5_LOAI = ["market", "device_category", "traffic_medium"]
+# Chỉ tín hiệu có TRƯỚC lúc mua. Bỏ n_events, n_page_views, duration_s (đếm cả checkout/thanh toán/purchase của chính
+# phiên đó) và is_logged_in (mua bắt buộc đăng nhập): bản đầu 24/12 có các cột này cho AUC 0,999 = rò rỉ nhãn.
+M5_SO = ["start_hour_local", "start_dow_local", "n_searches", "n_zero_result_searches", "n_items_viewed",
+         "n_distinct_products_viewed", "avg_viewed_price_usd", "n_add_to_cart", "is_returning"]
+M5_LOAI = ["market", "device_category", "traffic_source", "traffic_medium"]
 
 
 def m5_dac_trung(df):
