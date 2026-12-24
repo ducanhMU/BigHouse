@@ -4,11 +4,17 @@
   M2  intent ticket 27 lớp  gold.ml__ticket_training  → silver.ecom__support_tickets.intent_*
   M3  danh mục từ tên       gold.ml__category_training → sản phẩm UCI đang 'unknown' (mapping_method = 'model')
   M4  chủ đề phàn nàn (LDA) review tiêu cực theo danh mục → gold.cx__complaint_topics
+  M5  phiên có mua (GBT)    gold.ml__session_features → gold.ml__session_purchase_scores (phiên 3 ngày gần nhất)
+                            + gold.ml__m5_feature_importance
+  M6  gợi ý sản phẩm (ALS)  gold.reco__interactions → gold.reco__user_top_n, gold.reco__item_similar
   lexicon-pt-v1             review tiếng Bồ Đào Nha (Olist) → silver.ecom__reviews.sentiment_* (luật, không học)
 
 Mô hình lưu s3a://warehouse/models/<tên>/<phiên bản>/, đánh giá ghi gold.ml__model_runs (is_active = bản mới nhất).
-Huấn luyện khi chưa có bản active, bản active quá --tuoi-toi-da ngày, hoặc --huan-luyen. Chấm: chỉ dòng chưa chấm
-hoặc chấm bằng bản cũ; ghi lại _silver_ts để gold incremental thấy thay đổi.
+Huấn luyện khi chưa có bản active, hoặc --huan-luyen, hoặc bản active quá tuổi: M1–M4 học trên dữ liệu tĩnh (Amazon,
+Bitext) nên không tự học lại; M5 7 ngày; M6 mỗi lượt (gợi ý phải theo tương tác mới).
+Chấm review: chỉ dòng chưa có điểm M1 (mọi phiên bản), --cham-lai thì chấm lại cả dòng chấm bằng bản cũ. Chấm lại
+toàn bộ 4,6 triệu review làm Spark chạy > 1 giờ và gold phải dựng lại (thong-luong-silver-gold.md §5).
+Ghi lại _silver_ts để gold incremental thấy thay đổi.
 
 Chỉ dùng DataFrame/ML API của JVM (không UDF Python), như ecom_chung.py.
 """
@@ -16,12 +22,14 @@ import argparse
 from datetime import datetime, timezone
 
 from pyspark.ml import Pipeline, PipelineModel
-from pyspark.ml.classification import LogisticRegression
+from pyspark.ml.classification import GBTClassifier, LogisticRegression
 from pyspark.ml.clustering import LDA
-from pyspark.ml.evaluation import MulticlassClassificationEvaluator
-from pyspark.ml.feature import (CountVectorizer, HashingTF, IDF, IndexToString, NGram, RegexTokenizer,
+from pyspark.ml.evaluation import BinaryClassificationEvaluator, MulticlassClassificationEvaluator
+from pyspark.ml.feature import (CountVectorizer, HashingTF, IDF, IndexToString, NGram, OneHotEncoder, RegexTokenizer,
                                 StopWordsRemover, StringIndexer, StringIndexerModel, VectorAssembler)
 from pyspark.ml.functions import vector_to_array
+from pyspark.ml.recommendation import ALS
+from pyspark.sql import Window
 from pyspark.sql import functions as F
 
 from ecom_chung import bat_dau, co_bang, sp, t
@@ -30,7 +38,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--target-schema", default=None)
 ap.add_argument("--phan", default="all", choices=["all", "train", "score"])
 ap.add_argument("--huan-luyen", action="store_true", help="huấn luyện lại dù bản active còn mới")
-ap.add_argument("--tuoi-toi-da", type=int, default=7, help="ngày; bản active cũ hơn thì huấn luyện lại")
+ap.add_argument("--cham-lai", action="store_true", help="chấm lại cả review đã chấm bằng bản M1 cũ (nặng)")
 ap.add_argument("--ap-m3", action="store_true",
                 help="áp M3 lên sản phẩm UCI 'unknown' (mặc định TẮT: kiểm tay 24/12 sai phần lớn, xem score_m3_uci)")
 args = ap.parse_args()
@@ -105,12 +113,18 @@ def active(ten):
     return (r["version"], r["model_uri"], r["trained_at"]) if r else None
 
 
+# Tuổi tối đa (ngày) của bản active trước khi tự học lại; None = không tự học lại (dữ liệu huấn luyện tĩnh).
+TUOI = {"m1-lr": None, "m2-lr": None, "m3-lr": None, "m4-lda": None, "m5-gbt": 7, "m6-als": 0}
+
+
 def can_huan_luyen(ten):
     a = active(ten)
     if args.huan_luyen or a is None:
         return True
-    tuoi = (datetime.now(timezone.utc) - a[2].replace(tzinfo=timezone.utc)).days
-    return tuoi >= args.tuoi_toi_da
+    if TUOI[ten] is None:
+        return False
+    tuoi = (datetime.now(timezone.utc) - a[2].replace(tzinfo=timezone.utc)).total_seconds() / 86400
+    return tuoi >= TUOI[ten]
 
 
 def can_bang(df, label, moi_lop, seed=42):
@@ -188,6 +202,159 @@ def train_m4():
             "LDA online k=5, vocab 4000, 15k review tiêu cực/danh mục")
 
 
+# ------------------------------------------------------------------ M5: phiên có mua (GBT)
+M5_SO = ["start_hour_local", "start_dow_local", "duration_s", "n_events", "n_page_views", "n_searches",
+         "n_zero_result_searches", "n_items_viewed", "n_distinct_products_viewed", "avg_viewed_price_usd",
+         "n_add_to_cart", "is_logged_in", "is_returning"]
+M5_LOAI = ["market", "device_category", "traffic_medium"]
+
+
+def m5_dac_trung(df):
+    for c in M5_SO:
+        df = df.withColumn(c, F.coalesce(F.col(c).cast("double"), F.lit(0.0)))
+    return df.withColumn("__y", F.col("label").cast("double"))
+
+
+def m5_cham(model, ten):
+    """Phiên 3 ngày gần nhất (theo ngày địa phương) → xác suất mua. Mô hình học trên tập đã giảm mẫu phiên không
+    mua (1 : 4) nên xác suất cao hơn tỷ lệ thật: dùng để XẾP HẠNG phiên, không đọc như tỷ lệ."""
+    f = spark.table(f"{GOLD}.ml__session_features")
+    gan = f.agg(F.max("session_date_local")).first()[0]
+    d = m5_dac_trung(f.where(F.col("session_date_local") >= F.date_sub(F.lit(gan), 2)))
+    out = (model.transform(d).withColumn("__p", vector_to_array("probability"))
+           .select("session_id", "market", "session_date_local", "device_category", "traffic_medium",
+                   "n_items_viewed", "n_add_to_cart", F.col("__p")[1].cast("double").alias("p_purchase"),
+                   F.col("label").alias("converted"), F.lit(ten).alias("model_version"),
+                   F.current_timestamp().alias("_gold_ts")))
+    out.writeTo(f"{GOLD}.ml__session_purchase_scores").using("iceberg").createOrReplace()
+    bao(f"  M5: chấm {out.count():,} phiên từ {gan} lùi 2 ngày bằng {ten}")
+
+
+def train_m5():
+    d = m5_dac_trung(spark.table(f"{GOLD}.ml__session_features")).withColumn("__r", F.rand(5))
+    te = d.where("__r >= 0.8")
+    tr = d.where("__r < 0.8").sampleBy("__y", {0.0: 0.25, 1.0: 1.0}, 5).cache()
+    n = tr.count()
+    idx = [f"__i_{c}" for c in M5_LOAI]
+    oh = [f"__o_{c}" for c in M5_LOAI]
+    p = Pipeline(stages=[
+        StringIndexer(inputCols=M5_LOAI, outputCols=idx, handleInvalid="keep"),
+        OneHotEncoder(inputCols=idx, outputCols=oh, handleInvalid="keep"),
+        VectorAssembler(inputCols=M5_SO + oh, outputCol="features", handleInvalid="keep"),
+        GBTClassifier(labelCol="__y", featuresCol="features", maxIter=40, maxDepth=5, stepSize=0.1, seed=5)])
+    model = p.fit(tr)
+    pred = model.transform(te).cache()
+    ev = BinaryClassificationEvaluator(labelCol="__y", rawPredictionCol="rawPrediction")
+    metrics = {"auc": ev.setMetricName("areaUnderROC").evaluate(pred),
+               "auc_pr": ev.setMetricName("areaUnderPR").evaluate(pred),
+               "base_rate_test": pred.agg(F.avg("__y")).first()[0]}
+    # tên đặc trưng từ metadata của VectorAssembler (đọc trên driver, không RDD)
+    attrs = pred.schema["features"].metadata["ml_attr"]["attrs"]
+    ten_dt = {a["idx"]: a["name"] for nhom in attrs.values() for a in nhom}
+    imp = model.stages[-1].featureImportances.toArray()
+    rows = sorted(((ten_dt.get(i, str(i)), float(v)) for i, v in enumerate(imp) if v > 0), key=lambda x: -x[1])
+    bang_nho(rows, ["feature", "importance"]).withColumn("model_version", F.lit(f"m5-gbt-{VER}")) \
+        .withColumn("_gold_ts", F.current_timestamp()) \
+        .writeTo(f"{GOLD}.ml__m5_feature_importance").using("iceberg").createOrReplace()
+    uri = f"{MODELS}/m5-gbt/{VER}"
+    model.write().overwrite().save(uri)
+    ghi_run("m5-gbt", n, metrics, uri, "GBT 40 cây sâu 5; train giảm mẫu không mua 1:4; test 20% phân bố thật")
+    pred.unpersist()
+    tr.unpersist()
+    m5_cham(model, f"m5-gbt-{VER}")
+
+
+def score_m5():
+    a = active("m5-gbt")
+    if not a:
+        bao("  m5-gbt: chưa có bản active, bỏ qua chấm")
+        return
+    m5_cham(PipelineModel._from_java(spark._jvm.org.apache.spark.ml.PipelineModel.load(a[1])), f"m5-gbt-{a[0]}")
+
+
+# ------------------------------------------------------------------ M6: gợi ý sản phẩm (ALS implicit)
+def als(rank=32):
+    return ALS(userCol="u", itemCol="i", ratingCol="w", implicitPrefs=True, rank=rank, regParam=0.05, alpha=10.0,
+               maxIter=10, coldStartStrategy="drop", seed=13)
+
+
+def top_k_khong_trung(rec, da_co, k):
+    """rec: (u, recommendations array<struct<i, rating>>) → top k sản phẩm không nằm trong da_co (u, i)."""
+    e = rec.select("u", F.posexplode("recommendations").alias("__pos", "__r")) \
+        .select("u", "__pos", F.col("__r.i").alias("i"), F.col("__r.rating").alias("score"))
+    e = e.join(da_co.select("u", "i"), ["u", "i"], "left_anti")
+    w = Window.partitionBy("u").orderBy("__pos")
+    return e.withColumn("rank", F.row_number().over(w)).where(F.col("rank") <= k)
+
+
+def train_m6():
+    it = spark.table(f"{GOLD}.reco__interactions").where("weight > 0")
+    # chỉ khách có >= 2 sản phẩm (khách 1 sản phẩm như phần lớn Olist không học được gì cho ALS)
+    nk = it.groupBy("customer_key").agg(F.count("*").alias("__n"))
+    it = it.join(nk.where("__n >= 2"), "customer_key")
+    si_u = StringIndexer(inputCol="customer_key", outputCol="__u").fit(it)
+    si_i = StringIndexer(inputCol="product_key", outputCol="__i").fit(it)
+    d = (si_i.transform(si_u.transform(it))
+         .select(F.col("__u").cast("int").alias("u"), F.col("__i").cast("int").alias("i"),
+                 F.log1p("weight").cast("float").alias("w"), "customer_key", "product_key", "market",
+                 "n_purchases", "__n")).cache()
+    n = d.count()
+
+    # Đánh giá: khách >= 5 sản phẩm, giấu ngẫu nhiên 20% sản phẩm của họ; precision@10 trên phần giấu,
+    # so với gợi ý "bán chạy nhất chưa tương tác" (baseline phổ biến).
+    w = Window.partitionBy("u").orderBy(F.rand(17))
+    dd = d.withColumn("__k", F.row_number().over(w)).withColumn("__test", (F.col("__n") >= 5) & (F.col("__k") <= F.ceil(F.col("__n") * 0.2)))
+    tr, te = dd.where("NOT __test"), dd.where("__test")
+    m = als().fit(tr)
+    users = te.select("u").distinct().cache()
+    n_users = users.count()
+    rec = top_k_khong_trung(m.recommendForUserSubset(users, 60), tr, 10)
+    hit = rec.join(te.select("u", "i"), ["u", "i"]).groupBy("u").count()
+    p10 = (users.join(hit, "u", "left").agg(F.avg(F.coalesce("count", F.lit(0)) / 10.0)).first()[0]) or 0.0
+    pho_bien = tr.groupBy("i").agg(F.sum("w").alias("__s")).orderBy(F.desc("__s")).limit(60) \
+        .withColumn("__pos", F.row_number().over(Window.orderBy(F.desc("__s"))))
+    base = (users.crossJoin(pho_bien.select("i", "__pos")).join(tr.select("u", "i"), ["u", "i"], "left_anti")
+            .withColumn("rank", F.row_number().over(Window.partitionBy("u").orderBy("__pos"))).where("rank <= 10"))
+    bh = base.join(te.select("u", "i"), ["u", "i"]).groupBy("u").count()
+    p10_base = (users.join(bh, "u", "left").agg(F.avg(F.coalesce("count", F.lit(0)) / 10.0)).first()[0]) or 0.0
+    users.unpersist()
+
+    # Mô hình cuối trên toàn bộ tương tác
+    m = als().fit(d)
+    ver = f"m6-als-{VER}"
+    kh = d.groupBy("u").agg(F.first("customer_key").alias("customer_key"), F.first("market").alias("market"))
+    sp_ = d.select("i", "product_key").distinct()
+    da_mua = d.where("n_purchases > 0")
+    top = (top_k_khong_trung(m.recommendForAllUsers(40), da_mua, 10)
+           .join(kh, "u").join(sp_, "i")
+           .select("customer_key", "market", "rank", "product_key", F.col("score").cast("double").alias("score"),
+                   F.lit(ver).alias("model_version"), F.current_timestamp().alias("_gold_ts")))
+    top.writeTo(f"{GOLD}.reco__user_top_n").using("iceberg").createOrReplace()
+
+    # Sản phẩm tương tự: cosine vector ALS, trong 2.000 sản phẩm nhiều tương tác nhất (2.000² cặp vừa 1 executor)
+    hot = d.groupBy("i").agg(F.count("*").alias("__c")).orderBy(F.desc("__c")).limit(2000)
+    f = (m.itemFactors.withColumnRenamed("id", "i").join(hot, "i")
+         .withColumn("__nrm", F.expr("sqrt(aggregate(transform(features, x -> x * x), 0D, (a, x) -> a + x))")))
+    a, b = f.alias("a"), f.alias("b")
+    cap = (a.crossJoin(b).where(F.col("a.i") != F.col("b.i"))
+           .select(F.col("a.i").alias("i"), F.col("b.i").alias("j"),
+                   (F.expr("aggregate(zip_with(a.features, b.features, (x, y) -> x * y), 0D, (s, x) -> s + x)")
+                    / (F.col("a.__nrm") * F.col("b.__nrm"))).alias("score")))
+    cap = cap.withColumn("rank", F.row_number().over(Window.partitionBy("i").orderBy(F.desc("score")))).where("rank <= 10")
+    sim = (cap.join(sp_, "i").join(sp_.withColumnRenamed("i", "j").withColumnRenamed("product_key", "similar_product_key"), "j")
+           .select("product_key", "rank", "similar_product_key", F.col("score").cast("double").alias("score"),
+                   F.lit(ver).alias("model_version"), F.current_timestamp().alias("_gold_ts")))
+    sim.writeTo(f"{GOLD}.reco__item_similar").using("iceberg").createOrReplace()
+
+    uri = f"{MODELS}/m6-als/{VER}"
+    m.write().overwrite().save(uri)
+    ghi_run("m6-als", n, {"precision_at_10": p10, "precision_at_10_popular": p10_base, "eval_users": n_users,
+                          "n_users": kh.count()},
+            uri, "ALS implicit rank 32, reg 0.05, alpha 10, w = log1p(trọng số); khách >= 2 sản phẩm; "
+                 "đánh giá giấu 20% sản phẩm của khách >= 5 sản phẩm")
+    d.unpersist()
+
+
 # ------------------------------------------------------------------ chấm điểm
 def tai(ten):
     a = active(ten)
@@ -226,8 +393,9 @@ def score_m1_reviews():
     if not m:
         return
     r = (spark.table(t("ecom__reviews"))
-         .where(f"language = 'en' AND coalesce(sentiment_model, '') <> '{ten}' "
-                "AND coalesce(body, title) IS NOT NULL")
+         .where((f"coalesce(sentiment_model, '') <> '{ten}'" if args.cham_lai
+                 else "coalesce(sentiment_model, '') NOT LIKE 'm1-lr-%'")
+                + " AND language = 'en' AND coalesce(body, title) IS NOT NULL")
          .select("review_key", "rating", F.concat_ws(". ", "title", "body").alias("text")))
     n = r.count()
     if not n:
@@ -362,13 +530,16 @@ def score_m3_uci():
 
 
 # ------------------------------------------------------------------ chạy
+da_hoc = set()
 if args.phan in ("all", "train"):
     bao("Huấn luyện")
-    for ten, f in (("m1-lr", train_m1), ("m2-lr", train_m2), ("m3-lr", train_m3), ("m4-lda", train_m4)):
+    for ten, f in (("m1-lr", train_m1), ("m2-lr", train_m2), ("m3-lr", train_m3), ("m4-lda", train_m4),
+                   ("m5-gbt", train_m5), ("m6-als", train_m6)):
         if can_huan_luyen(ten):
             f()
+            da_hoc.add(ten)
         else:
-            bao(f"  {ten}: bản active còn mới (< {args.tuoi_toi_da} ngày), không huấn luyện")
+            bao(f"  {ten}: đã có bản active, không huấn luyện lại" + (f" (< {TUOI[ten]} ngày)" if TUOI[ten] else ""))
 if args.phan in ("all", "score"):
     bao("Chấm điểm")
     score_tickets()
@@ -378,4 +549,6 @@ if args.phan in ("all", "score"):
         bao("  M3 UCI: không áp (mặc định tắt, xem score_m3_uci)")
     score_lexicon_pt()
     score_m1_reviews()
+    if "m5-gbt" not in da_hoc:
+        score_m5()
 print("== TÓM TẮT ecom_ml\n" + "\n".join(tom_tat))

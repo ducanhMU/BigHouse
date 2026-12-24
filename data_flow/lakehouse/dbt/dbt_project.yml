@@ -26,6 +26,8 @@ models:
       +schema: gold
     dq:
       +schema: gold
+    reco:
+      +schema: gold
 
 seeds:
   lakehouse:

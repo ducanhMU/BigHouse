@@ -1,4 +1,4 @@
-"""Gold theo chủ đề (data_design/05): dbt build sales, ops, funnel, journey, cx, search, ml, dq (kèm test).
+"""Gold theo chủ đề (data_design/05): dbt build sales, ops, funnel, journey, cx, search, ml, reco, dq (kèm test).
 
 Chạy khi bất kỳ DAG silver nào ghi xong (Asset silver; Olist có DAG riêng ecom__p0__olist_batch tự chạy dbt sales ops).
 max_active_runs = 1: nhiều Asset về cùng lúc thì gộp vào lần chạy kế. Test dbt lỗi thì dừng, không ghi đè bảng
@@ -11,7 +11,7 @@ from airflow.providers.common.sql.operators.sql import SQLCheckOperator
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import DAG, Asset
 
-TOPICS = ["sales", "ops", "funnel", "journey", "cx", "search", "ml", "dq"]
+TOPICS = ["sales", "ops", "funnel", "journey", "cx", "search", "ml", "reco", "dq"]
 SILVER = ["ecom__fx_rates", "ecom__orders", "ecom__products", "ecom__reviews", "ecom__events", "ecom__sessions",
           "ecom__support_tickets", "ecom__generator_injected"]
 schedule = Asset(f"iceberg://lakehouse/silver/{SILVER[0]}")

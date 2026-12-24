@@ -1,0 +1,14 @@
+version: 2
+models:
+- name: reco__interactions
+  description: 'M6: khách × sản phẩm, trọng số ngầm (xem 1, giỏ 3, mua 5/dòng đơn, review ≥ 4 sao +2). reco__user_top_n và reco__item_similar do job Spark ecom_ml.py ghi.'
+  columns:
+  - name: customer_key
+    tests:
+    - not_null
+  - name: product_key
+    tests:
+    - not_null
+  - name: weight
+    tests:
+    - not_null

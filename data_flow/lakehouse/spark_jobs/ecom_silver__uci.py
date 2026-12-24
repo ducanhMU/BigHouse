@@ -56,6 +56,27 @@ KEYWORDS = [
                                       "BOX", "BOXES", "BASKET", "STORAGE", "DOORSTOP", "VASE", "WREATH", "COVER",
                                       "THROW", "QUILT", "BLANKET", "TOWEL", "HOT WATER BOTTLE"]),
     ("beauty_health", "bath_body", ["SOAP", "BATH", "LIP", "MAKE", "TOILETRY", "PLASTERS"]),
+    # Bổ sung 24/12/2026 từ danh từ hay gặp trong 1.441 sản phẩm còn 'unknown' (M3 lệch miền, không dùng được).
+    # Đặt sau nhóm cũ: chỉ gán thêm sản phẩm đang 'unknown', không đổi sản phẩm đã gán.
+    ("home_furniture", "lighting", ["LAMPSHADE", "NIGHTLIGHT", "CHANDELIER"]),
+    ("home_kitchen", "kitchen_dining", ["PAN", "FRYING", "DOILIES", "DOILY", "NAPKIN", "PANTRY", "CUTTER", "CUTTERS", "CONTAINER",
+                                        "PICNIC", "TEATOWEL", "TEATOWELS", "COLANDER", "SAUCER", "SAUCERS",
+                                        "EGGCUP", "TOASTRACK", "BREADBIN", "SNACK", "BEAKER", "TUMBLER", "FRUITBOWL"]),
+    ("gifts_party_art", "party_gift_wrap", ["FELTCRAFT", "ALBUM", "BADGE", "BADGES", "TINSEL", "FLAG", "CRACKER",
+                                             "CRACKERS", "PHOTO", "SCRAPBOOK", "DOILIES", "CHAIN", "BOOK",
+                                             "COLOURING", "PAINT", "PAINTING", "KIT", "CRAFT"]),
+    ("fashion", "bags_accessories", ["BROOCH", "NECKL", "JEWEL", "DIAMANTE", "WASHBAG", "LUGGAGE", "WARMER", "FAN",
+                                     "GLOVES", "SLIPPERS", "HAT", "SOCKS", "BEADS", "BANGLE", "KEYRING",
+                                     "WALLET", "SPECTACLE", "COMPACT", "HAIRCLIP", "HAIRCLIPS", "PONCHO"]),
+    ("office_stationery", "stationery", ["TAPE", "NOTEPAD", "STAMP", "STAMPS", "MEMO", "FOLDER",
+                                          "CHALK", "BLACKBOARD", "LETTERS", "ALPHABET", "CRAYONS"]),
+    ("tools_construction", "garden", ["PARASOL", "HAMMOCK", "GARDENING", "MARKER", "WINDMILL", "TRUG", "GNOME", "FEEDER", "BIRDTABLE"]),
+    ("home_furniture", "home_decor", ["MAGNET", "MAGNETS", "STOOL", "TABLE", "CHAIR", "RACK", "CURTAIN", "MAT",
+                                      "DOOR", "TILE", "TILES", "BIN", "INCENSE", "HOLDER", "CANVAS", "SHELL",
+                                      "NUMBER", "ARTIFICIAL", "FLOWER", "FLOWERS", "DECORATIVE", "HANGER",
+                                      "WARDROBE", "PLAQUE", "PICTURE", "PRINT", "SCREEN", "BEAD CURTAIN",
+                                      "CHIME", "CHIMES", "BELL", "BELLS", "STAND", "PEG", "PEGS", "KNOB",
+                                      "KNOBS", "TRINKET", "LAUNDRY", "BATHROOM", "PAPERWEIGHT", "POMANDER", "DIFFUSER", "OIL BURNER", "BUNNY", "HEN"]),
 ]
 
 
