@@ -313,7 +313,8 @@ def score_m3_uci():
     cu = (spark.table(t("ecom__products"))
           .where("source_system = 'uci_retail' AND title IS NOT NULL "
                  "AND (category_l1 = 'unknown' OR mapping_method = 'model')")
-          .select("product_key", F.col("title").alias("text"), F.col("category_l1").alias("__cu")))
+          .select("product_key", F.col("title").alias("text"), F.col("category_l1").alias("__cu"),
+                  F.coalesce("dq_flags", F.array().cast("array<string>")).alias("__f")))
     n = cu.count()
     if not n:
         bao("  M3 UCI: không có sản phẩm cần đoán")
@@ -328,8 +329,8 @@ def score_m3_uci():
     doi = p.where("category_l1 <> __cu").select(
         "product_key", "category_l1",
         F.when(F.col("category_l1") == "unknown", "keyword").otherwise("model").alias("mapping_method"),
-        F.when(F.col("category_l1") == "unknown", F.array(F.lit("R-META-03")))
-         .otherwise(F.array().cast("array<string>")).alias("dq_flags")).cache()
+        F.when(F.col("category_l1") == "unknown", F.array_union("__f", F.array(F.lit("R-META-03"))))
+         .otherwise(F.array_remove("__f", "R-META-03")).alias("dq_flags")).cache()
     k_doi = doi.count()
     if k_doi:
         merge("ecom__products", "product_key", doi, ["category_l1", "mapping_method", "dq_flags"])
