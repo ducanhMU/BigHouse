@@ -11,7 +11,6 @@ Mọi truy vấn chạy trên Trino (user superset, chỉ đọc silver/gold); k
 import json
 import os
 import sys
-import uuid
 
 import requests
 
@@ -283,7 +282,8 @@ SPEC = [
                "điểm"), ",.2f")],
         [table("Chủ đề phàn nàn theo danh mục (M4, LDA trên review 1–2 sao)", "cx__complaint_topics",
                columns=["category_l1", "topic_id", "top_terms", "n_reviews", "avg_rating", "example_review"],
-               order="n_reviews", limit=60, w=12, h=70)],
+               order="n_reviews", limit=60, w=12, h=70,
+               fmt={"avg_rating": {"d3NumberFormat": ".2f"}, "n_reviews": {"d3NumberFormat": ",d"}})],
         [cat_bar("Ticket theo intent", "cx__tickets_daily", "intent", [m("SUM(n_tickets)", "Ticket")],
                  limit=15, horizontal=True, w=7, h=60),
          cat_bar("Mức khẩn cấp ticket", "cx__tickets_daily", "market",
