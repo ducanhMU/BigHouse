@@ -24,11 +24,12 @@ NGUON = {
     "src-olist-db": dict(
         service="src_olist", schema="olist", mo_ta="Olist (BR) — DB nghiệp vụ nguồn, chỉ đọc",
         bang={t: dict(tag="Daily", ingest_mode="FULL", target_table=f"olist__{t}") for t in OLIST}),
-    # Tạo DB trước: python3 infra/postgres/tao_shop_db.py. Lùi 5 phút: updated_at đặt lúc ghi nhưng chỉ thấy lúc COMMIT,
+    # Hourly (24/12/2026): dq__freshness đặt hạn 120 phút cho đơn, nạp hằng ngày thì đơn luôn trễ hạn và đối soát
+    # purchase ↔ đơn lệch cả ngày. Tạo DB trước: python3 infra/postgres/tao_shop_db.py. Lùi 5 phút: updated_at đặt lúc ghi nhưng chỉ thấy lúc COMMIT,
     # đọc sát hiện tại thì giao dịch chưa commit sẽ bị mốc vượt qua và mất luôn.
     "src-shop-db": dict(
         service="src_shop", schema="shop", mo_ta="Nền tảng shop (VN, US) — generator ghi, ingestion chỉ đọc",
-        bang={t: dict(tag="Daily", ingest_mode="INCREMENTAL", increment_column="updated_at", target_table=f"shop__{t}",
+        bang={t: dict(tag="Hourly", ingest_mode="INCREMENTAL", increment_column="updated_at", target_table=f"shop__{t}",
                       fetch_filter="updated_at < now() - interval '5 minutes'")
               for t in ("customers", "products", "orders", "order_lines", "returns", "reviews")}),
 }
