@@ -140,11 +140,18 @@ from gold.funnel__daily f
 cross join (values (1, '1. Phiên'), (2, '2. Xem sản phẩm'), (3, '3. Thêm giỏ'), (4, '4. Thanh toán'),
                    (5, '5. Nhập thanh toán'), (6, '6. Mua')) as b(thu_tu, buoc)""",
     "v_review_thang": """
-select market, source_system, category_l1, review_month, rating_label, count(*) as n_reviews,
-       avg(rating) as avg_rating, avg(sentiment_score) as avg_sentiment
+select market, source_system, category_l1, review_month, rating_label,
+       coalesce(sentiment_label, 'chưa chấm') as sentiment_label, count(*) as n_reviews,
+       avg(rating) as avg_rating, avg(sentiment_score) as avg_sentiment,
+       count_if(is_rating_text_mismatch) as n_mismatch
 from gold.cx__review_sentiment
 where review_month >= date '2015-01-01'
-group by 1, 2, 3, 4, 5""",
+group by 1, 2, 3, 4, 5, 6""",
+    "v_ml_model_runs": """
+select model_name, version, trained_at, train_rows, is_active, model_uri, params,
+       element_at(metrics, 'f1_macro') as f1_macro, element_at(metrics, 'accuracy') as accuracy,
+       element_at(metrics, 'n_classes') as n_classes
+from gold.ml__model_runs""",
     "v_ml_tap_huan_luyen": """
 select 'M1 cảm xúc review' as bai_toan, label as nhan, split, count(*) as n from gold.ml__review_training group by 2, 3
 union all
@@ -265,6 +272,18 @@ SPEC = [
                 m("SUM(pct_with_ticket*n_orders)/NULLIF(SUM(n_orders),0)", "% có ticket"),
                 m("SUM(repurchase_rate*n_orders)/NULLIF(SUM(n_orders),0)", "Tỷ lệ mua lại")],
                order=m("SUM(n_orders)", "Đơn"), w=6, h=60)],
+        [cat_bar("Cảm xúc theo mô hình (M1 / lexicon-pt) và nguồn", "v_review_thang", "source_system",
+                 [m("SUM(n_reviews)", "Review")], ["sentiment_label"], limit=0, stack=True, w=6, h=50,
+                 sort_metric=False),
+         big("Review lệch sao ↔ nội dung", "v_review_thang",
+             m("SUM(n_mismatch)*1.0/NULLIF(SUM(n_reviews) FILTER (WHERE sentiment_label <> 'chưa chấm'),0)", "%"),
+             PCT, sub="sao cao mà chê, hoặc sao thấp mà khen"),
+         big("Điểm cảm xúc TB (−1…1)", "v_review_thang",
+             m("SUM(avg_sentiment*n_reviews)/NULLIF(SUM(n_reviews) FILTER (WHERE avg_sentiment IS NOT NULL),0)",
+               "điểm"), ",.2f")],
+        [table("Chủ đề phàn nàn theo danh mục (M4, LDA trên review 1–2 sao)", "cx__complaint_topics",
+               columns=["category_l1", "topic_id", "top_terms", "n_reviews", "avg_rating", "example_review"],
+               order="n_reviews", limit=60, w=12, h=70)],
         [cat_bar("Ticket theo intent", "cx__tickets_daily", "intent", [m("SUM(n_tickets)", "Ticket")],
                  limit=15, horizontal=True, w=7, h=60),
          cat_bar("Mức khẩn cấp ticket", "cx__tickets_daily", "market",
@@ -330,7 +349,12 @@ SPEC = [
               [m("AVG(CASE WHEN label THEN 1e0 ELSE 0e0 END)", "Tỷ lệ mua")], ["market"], grain=None, fmt=PCT, w=6)],
         [table("Độ chính xác M2 trên ticket thật", "ml__ticket_intent_eval", ["market", "intent_model"],
                [m("SUM(n_tickets)", "Ticket"), m("SUM(n_predicted)", "Đã dự đoán"),
-                m("SUM(n_correct)*1.0/NULLIF(SUM(n_predicted),0)", "Độ chính xác")], w=12, h=40)],
+                m("SUM(n_correct)*1.0/NULLIF(SUM(n_predicted),0)", "Độ chính xác")], w=5, h=40),
+         table("Các lần huấn luyện (gold.ml__model_runs)", "v_ml_model_runs",
+               columns=["model_name", "version", "is_active", "train_rows", "f1_macro", "accuracy", "n_classes",
+                        "trained_at"], order="trained_at", limit=40, w=7, h=40,
+               fmt={"f1_macro": {"d3NumberFormat": ".3f"}, "accuracy": {"d3NumberFormat": ".3f"},
+                    "train_rows": {"d3NumberFormat": ",d"}})],
     ]),
 ]
 

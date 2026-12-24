@@ -42,6 +42,13 @@ TOKEN = r"[^\p{L}\p{N}']+"
 tom_tat = []
 
 
+def bang_nho(rows, cols):
+    """DataFrame nhỏ từ list Python dựng hoàn toàn bằng biểu thức JVM (createDataFrame(list) tạo RDD Python, executor
+    Python 3.10 ≠ driver 3.12 thì lỗi PYTHON_VERSION_MISMATCH)."""
+    structs = [F.struct(*[(v if hasattr(v, "_jc") else F.lit(v)).alias(c) for v, c in zip(r, cols)]) for r in rows]
+    return spark.range(1).select(F.explode(F.array(*structs)).alias("r")).select("r.*")
+
+
 def bao(s):
     print(s, flush=True)
     tom_tat.append(s)
@@ -74,10 +81,11 @@ def danh_gia(pred):
 
 
 def ghi_run(ten, so_dong, metrics, uri, tham_so):
-    row = [(ten, VER, datetime.now(timezone.utc), so_dong, {k: float(v) for k, v in metrics.items()}, uri,
-            True, tham_so)]
-    df = spark.createDataFrame(row, "model_name string, version string, trained_at timestamp, train_rows long, "
-                                    "metrics map<string,double>, model_uri string, is_active boolean, params string")
+    mp = F.create_map(*[x for k, v in metrics.items() for x in (F.lit(k), F.lit(float(v)))])
+    df = spark.range(1).select(F.lit(ten).alias("model_name"), F.lit(VER).alias("version"),
+                               F.current_timestamp().alias("trained_at"), F.lit(int(so_dong)).cast("long").alias("train_rows"),
+                               mp.cast("map<string,double>").alias("metrics"), F.lit(uri).alias("model_uri"),
+                               F.lit(True).alias("is_active"), F.lit(tham_so).alias("params"))
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {GOLD}")
     if co_bang(RUNS):
         spark.sql(f"UPDATE {RUNS} SET is_active = false WHERE model_name = '{ten}' AND is_active")
@@ -171,8 +179,7 @@ def train_m4():
         for r in agg.collect():
             out.append((cat, int(r["topic_id"]), ", ".join(terms[r["topic_id"]]), int(r["n_reviews"]),
                         float(r["avg_rating"]), (r["example_review"] or "")[:600]))
-    df = spark.createDataFrame(out, "category_l1 string, topic_id int, top_terms string, n_reviews long, "
-                                    "avg_rating double, example_review string") \
+    df = bang_nho(out, ["category_l1", "topic_id", "top_terms", "n_reviews", "avg_rating", "example_review"]) \
         .withColumn("model_version", F.lit(f"m4-lda-{VER}")).withColumn("_gold_ts", F.current_timestamp())
     df.writeTo(f"{GOLD}.cx__complaint_topics").using("iceberg").createOrReplace()
     ghi_run("m4-lda", neg.count(), {"n_categories": len(top), "k": 5}, f"{GOLD}.cx__complaint_topics",
@@ -243,7 +250,7 @@ def score_lexicon_pt():
     if not r.limit(1).count():
         bao("  lexicon-pt: không có review mới")
         return
-    lex = spark.createDataFrame([(w, 1) for w in PT_POS] + [(w, -1) for w in PT_NEG], "w string, v int")
+    lex = bang_nho([(w, 1) for w in PT_POS] + [(w, -1) for w in PT_NEG], ["w", "v"])
     acc = F.translate(F.lower(F.coalesce("text", F.lit(""))), "áàâãäéèêëíìîïóòôõöúùûüç", "aaaaaeeeeiiiiooooouuuuc")
     words = r.withColumn("w", F.explode_outer(F.split(acc, r"[^a-z]+"))).join(F.broadcast(lex), "w", "left")
     agg = words.groupBy("review_key", "rating").agg(F.sum(F.coalesce("v", F.lit(0))).alias("__s"),
