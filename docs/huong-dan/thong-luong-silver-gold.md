@@ -24,7 +24,7 @@ Hàm dùng chung: `spark_jobs/ecom_chung.py` (đọc bronze, cờ, cách ly, MER
   - `ecom__event_receipts`: (topic, partition, offset) → event_id, dùng để đếm S-DUP.
   - `ecom__generator_runs`, `ecom__generator_injected`, `ecom__generator_ticket_labels`: manifest generator.
 - R-EVT-08 (purchase không có đơn) tính ở `gold.dq__reconciliation`, vì phải chờ đơn về.
-- Chưa có: reco__*, cx__complaint_topics, ml__model_runs, và cột `sentiment_*`/`intent_*` (để NULL). Các phần này cần job Spark ML (M1–M6), làm ở bước sau.
+- ML (M1–M4, lexicon-pt): DAG `ecom__ml__mo_hinh`, xem §7. Chưa có: M5 (phiên có mua), M6 (gợi ý `reco__*`), đều là P3.
 
 ## 2. Lần đầu trên server (root, `/opt/lakehouse`)
 
@@ -120,3 +120,22 @@ make superset-dashboards      # = infra/superset/dashboards/tao_dashboard.py + k
 Bộ lọc gốc "Thị trường" và "Thời gian" áp lên mọi chart có cột cùng tên. Cache chart là 1 giờ. Ba dataset ảo (`v_funnel_buoc`, `v_review_thang`, `v_ml_tap_huan_luyen`) và `v_dq_kich_ban_moi_nhat` được khai trong script.
 
 Đặc điểm dữ liệu khi đọc biểu đồ: UK nằm trong 2009–2011, BR trong 2016–2018, còn VN/US là dữ liệu sống từ 23/12/2026. Biểu đồ theo thời gian vì vậy có ba cụm rời nhau; chọn một thị trường để xem gọn. Intent ticket hiện là `unclassified` và `sentiment_*` để trống cho tới khi có job ML M1/M2.
+
+## 7. Spark ML (`ecom__ml__mo_hinh`, `spark_jobs/ecom_ml.py`)
+
+Chạy hằng ngày 04:50 UTC. Huấn luyện khi chưa có bản active hoặc bản active đã cũ ≥ 7 ngày; muốn huấn luyện lại tay thì trigger với conf `{"huan_luyen": true}`. Sau đó chấm các dòng silver chưa chấm hoặc chấm bằng bản cũ, và ghi lại `_silver_ts` để gold incremental thấy thay đổi.
+
+| Mô hình | Huấn luyện | Áp vào | Kết quả 24/12 |
+|---|---|---|---|
+| M1 `m1-lr` | 198k review Amazon cân bằng 3 lớp (tối đa 60k/lớp từ split train), 1-gram + 2-gram hashing 2×2¹⁸, IDF, LR | `ecom__reviews` (en), `ecom__support_tickets.sentiment_*` | F1 macro 0,766, accuracy 0,725 (tập test tự nhiên) |
+| M2 `m2-lr` | Bitext 22k, 27 intent | `ecom__support_tickets.intent_*` | 0,99 trên Bitext; **93,9 %** trên ticket sinh so với nhãn manifest (476/507) |
+| M3 `m3-lr` | 112k tiêu đề Amazon → 15 danh mục | **không áp** (`--ap-m3` mặc định tắt) | 0,768 trên Amazon. Kiểm tay 25 mẫu UCI phần lớn sai (lệch miền: Amazon nhiều sách, UCI là mô tả hàng sỉ viết hoa) |
+| M4 `m4-lda` | 15k review 1–2 sao × 10 danh mục, LDA k=5 | `gold.cx__complaint_topics` | top 10 từ mỗi chủ đề, số review, ví dụ |
+| `lexicon-pt-v1` | luật, từ điển trong `ecom_ml.py` | `ecom__reviews` (pt, Olist) | 99.224 review; review không có từ nào trong từ điển thì nhãn NULL |
+
+Mô hình lưu ở `s3a://warehouse/models/<tên>/<phiên bản>/`; mỗi lần huấn luyện ghi một dòng vào `gold.ml__model_runs` (`metrics` là map, `is_active`).
+
+Những điều đã gặp khi chạy trên cụm (Python ở executor là 3.10, ở driver là 3.12):
+- `spark.createDataFrame(list)` và `PipelineModel.load` của PySpark đều chạy RDD Python trên executor nên lỗi `PYTHON_VERSION_MISMATCH`. Đã dựng DataFrame nhỏ bằng `F.lit`/`explode` và nạp mô hình bằng JVM (`PipelineModel._from_java(spark._jvm....load)`).
+- `StringIndexerModel` đòi cột nhãn khi `transform`, nên lúc chấm phải bỏ stage này ra.
+- MERGE copy-on-write của Iceberg không nhận nguồn có UDF mô hình (không tất định) hay `current_timestamp()`. Đã ghi kết quả chấm ra bảng tạm `_tam_ml__<bảng>` rồi mới MERGE, và dùng hằng thời điểm.

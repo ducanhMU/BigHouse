@@ -31,7 +31,8 @@ with DAG(
                           "{{ '--huan-luyen' if params.huan_luyen else '--phan=all' }}"],
         name="ecom_ml",
         pool="spark",
-        conf={"spark.cores.max": "2", "spark.executor.memory": "3g", "spark.driver.memory": "2g",
+        conf={"spark.cores.max": "2", "spark.executor.cores": "2",
+              "spark.executor.memory": "3g", "spark.driver.memory": "2g",
               "spark.sql.shuffle.partitions": "32"},
         inlets=[Asset("iceberg://lakehouse/gold/ml"), Asset("iceberg://lakehouse/silver/ecom__reviews")],
         outlets=[Asset(f"iceberg://lakehouse/silver/{t}") for t in SILVER]
