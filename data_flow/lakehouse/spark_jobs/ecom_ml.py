@@ -209,8 +209,10 @@ def merge(bang, khoa, df, cot):
     """MERGE các cột cot của df vào silver theo khoá, ghi lại _silver_ts."""
     df.createOrReplaceTempView("__cap_nhat")
     set_ = ", ".join(f"t.{c} = s.{c}" for c in cot)
+    # MERGE không nhận biểu thức không tất định (current_timestamp): dùng hằng thời điểm (UTC, session timezone UTC)
+    luc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
     sp().sql(f"MERGE INTO {t(bang)} t USING __cap_nhat s ON t.{khoa} = s.{khoa} "
-             f"WHEN MATCHED THEN UPDATE SET {set_}, t._silver_ts = current_timestamp()")
+             f"WHEN MATCHED THEN UPDATE SET {set_}, t._silver_ts = TIMESTAMP '{luc}'")
 
 
 def score_m1_reviews():
