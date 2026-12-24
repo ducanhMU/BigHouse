@@ -18,4 +18,5 @@ mkuser nifi "$AIRFLOW_NIFI_PASSWORD" Op
 mkuser serving_ops "$AIRFLOW_SERVING_OPS_PASSWORD" Viewer
 
 /entrypoint airflow pools set spark 2 "Job Spark: giới hạn số driver chạy cùng lúc" >/dev/null && echo "pool spark: 2 slot"
+/entrypoint airflow pools set trino 1 "dbt/Trino: 1 lượt build một lúc (heap Trino 6G, gold full ~3,8G)" >/dev/null && echo "pool trino: 1 slot"
 echo "airflow-init: xong"

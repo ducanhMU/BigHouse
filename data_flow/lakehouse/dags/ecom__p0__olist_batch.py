@@ -66,6 +66,7 @@ with DAG(
         bash_command="/opt/dbt-venv/bin/dbt build --select sales ops --exclude ops__returns ops__order_lifecycle "
                      "--project-dir $DBT_PROJECT_DIR",
         outlets=GOLD,
+        pool="trino",  # 1 slot: không để 2 lượt dbt cùng đè heap Trino
     )
 
     check_gold = SQLCheckOperator(

@@ -32,6 +32,7 @@ with DAG(
         task_id="dbt_gold",
         bash_command=f"/opt/dbt-venv/bin/dbt build --select {' '.join(TOPICS)} --project-dir $DBT_PROJECT_DIR",
         outlets=[Asset(f"iceberg://lakehouse/gold/{t}") for t in TOPICS],
+        pool="trino",  # 1 slot: không để 2 lượt dbt cùng đè heap Trino
     )
     check_gold = SQLCheckOperator(
         task_id="check_gold",

@@ -25,6 +25,7 @@ with DAG(
     seed = BashOperator(
         task_id="dbt_seed",
         bash_command="/opt/dbt-venv/bin/dbt seed --project-dir $DBT_PROJECT_DIR",
+        pool="trino",
         outlets=[Asset("iceberg://lakehouse/silver/ref__amazon_category_l1"), Asset("iceberg://lakehouse/silver/ref__vnd_usd_monthly")],
     )
     spark = SparkSubmitOperator(
