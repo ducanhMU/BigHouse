@@ -163,12 +163,14 @@ from gold.reco__user_top_n r left join silver.ecom__products p on p.product_key 
 group by 1, 2, 3""",
     "v_reco_tuong_tu": """
 with hot as (select product_key, count(*) as n from gold.reco__interactions group by 1 order by 2 desc limit 30)
-select coalesce(p1.title, s.product_key) as san_pham, s.rank, coalesce(p2.title, s.similar_product_key) as tuong_tu,
-       s.score, h.n * 100 - s.rank as thu_tu
+select coalesce(p1.title, s.product_key) as san_pham, max(h.n) as n_tuong_tac,
+       array_join(array_agg(coalesce(p2.title, s.similar_product_key) || format(' (%.2f)', s.score) order by s.rank),
+                  '  |  ') as tuong_tu_top3
 from gold.reco__item_similar s join hot h on h.product_key = s.product_key
 left join silver.ecom__products p1 on p1.product_key = s.product_key
 left join silver.ecom__products p2 on p2.product_key = s.similar_product_key
-where s.rank <= 3""",
+where s.rank <= 3
+group by 1""",
     "v_ml_tap_huan_luyen": """
 select 'M1 cảm xúc review' as bai_toan, label as nhan, split, count(*) as n from gold.ml__review_training group by 2, 3
 union all
@@ -383,8 +385,8 @@ SPEC = [
         [cat_bar("M6: sản phẩm được gợi ý cho nhiều khách nhất", "v_reco_top_sp", "title",
                  [m("SUM(n_khach)", "Số khách")], limit=15, horizontal=True, w=6),
          table("M6: sản phẩm tương tự (ALS, 30 sản phẩm nhiều tương tác nhất)", "v_reco_tuong_tu",
-               columns=["san_pham", "rank", "tuong_tu", "score"], order="thu_tu", limit=90, w=6, h=50,
-               fmt={"score": {"d3NumberFormat": ".3f"}})],
+               columns=["san_pham", "n_tuong_tac", "tuong_tu_top3"], order="n_tuong_tac", limit=30, w=6, h=50,
+               fmt={"n_tuong_tac": {"d3NumberFormat": ",d"}})],
     ]),
 ]
 
