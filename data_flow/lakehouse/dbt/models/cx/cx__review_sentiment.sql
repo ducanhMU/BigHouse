@@ -19,7 +19,7 @@ select
     r.is_synthetic,
     cardinality(r.dq_flags) > 0                        as has_dq_flags,
     greatest(r._silver_ts, coalesce(o._silver_ts, r._silver_ts), coalesce(p._silver_ts, r._silver_ts)) as _src_ts,
-    current_timestamp                                  as _gold_ts
+    current_timestamp(6)                                  as _gold_ts
 from {{ source('silver', 'ecom__reviews') }} r
 left join {{ source('silver', 'ecom__products') }} p on p.product_key = r.product_key
 left join {{ source('silver', 'ecom__orders') }} o on o.order_key = r.order_key

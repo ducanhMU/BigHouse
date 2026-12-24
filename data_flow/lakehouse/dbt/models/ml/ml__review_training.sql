@@ -16,7 +16,7 @@ select
          when mod(abs(from_big_endian_64(xxhash64(to_utf8(review_key)))), 10) = 8 then 'valid'
          else 'test' end                                                            as split,
     _silver_ts                                                                      as _src_ts,
-    current_timestamp                                                               as _gold_ts
+    current_timestamp(6)                                                               as _gold_ts
 from {{ source('silver', 'ecom__reviews') }}
 where source_system = 'amazon'
   and not is_synthetic
