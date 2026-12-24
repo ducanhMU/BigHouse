@@ -206,13 +206,17 @@ def xac_suat(df, labels, ten_lop):
 
 
 def merge(bang, khoa, df, cot):
-    """MERGE các cột cot của df vào silver theo khoá, ghi lại _silver_ts."""
-    df.createOrReplaceTempView("__cap_nhat")
+    """MERGE các cột cot của df vào silver theo khoá, ghi lại _silver_ts.
+    Nguồn ghi ra bảng tạm trước: MERGE copy-on-write của Iceberg không nhận nguồn chứa biểu thức không tất định (UDF
+    của mô hình ML, tính từ chính bảng đích). Bảng tạm bỏ sau khi MERGE (DROP thường, không PURGE: Lakekeeper)."""
+    tam = t(f"_tam_ml__{bang}")
+    df.select(khoa, *cot).writeTo(tam).using("iceberg").createOrReplace()
     set_ = ", ".join(f"t.{c} = s.{c}" for c in cot)
-    # MERGE không nhận biểu thức không tất định (current_timestamp): dùng hằng thời điểm (UTC, session timezone UTC)
+    # MERGE không nhận current_timestamp (không tất định): dùng hằng thời điểm (UTC, session timezone UTC)
     luc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
-    sp().sql(f"MERGE INTO {t(bang)} t USING __cap_nhat s ON t.{khoa} = s.{khoa} "
+    sp().sql(f"MERGE INTO {t(bang)} t USING {tam} s ON t.{khoa} = s.{khoa} "
              f"WHEN MATCHED THEN UPDATE SET {set_}, t._silver_ts = TIMESTAMP '{luc}'")
+    sp().sql(f"DROP TABLE IF EXISTS {tam}")
 
 
 def score_m1_reviews():
