@@ -158,7 +158,9 @@ select market, converted, p_purchase,
        format('%.1f–%.1f', floor(p_purchase * 10) / 10, floor(p_purchase * 10) / 10 + 0.1) as nhom_diem
 from gold.ml__session_purchase_scores""",
     "v_reco_top_sp": """
-select r.market, r.product_key, coalesce(p.title, r.product_key) as title, count(*) as n_khach
+select r.market, r.product_key,
+       coalesce(p.title, 'Olist ' || coalesce(p.category_l1, '?') || ' #' || substr(r.product_key, 7, 6)) as title,
+       count(*) as n_khach
 from gold.reco__user_top_n r left join silver.ecom__products p on p.product_key = r.product_key
 group by 1, 2, 3""",
     "v_reco_tuong_tu": """
