@@ -64,7 +64,7 @@ Job đọc silver theo thứ tự `dev_<tên>` rồi mới đến `silver`, nên
 
 ## 4. Lưu ý
 
-- `fx_rate_to_usd` là `decimal(18,12)` ở mọi bảng silver. Trước 24/12 job Olist tạo `ecom__orders`, `ecom__order_items`, `ecom__payments` với `decimal(18,8)`: tỷ giá VND (~0,0000393) chỉ còn 3–4 chữ số có nghĩa, 68 đơn VN trượt kiểm `order_value_usd_consistent`. Đã sửa: job Olist cast `decimal(18,12)`; trên server đổi kiểu cột bằng Trino (Iceberg không tăng scale tại chỗ được nên `DROP COLUMN` + `ADD COLUMN`, rồi `MERGE` lại tỷ giá as-of từ `ecom__fx_rates` theo `purchase_date_local`), sau đó 0 đơn lệch ở cả 4 loại tiền. Snapshot cũ vẫn còn trong Iceberg nếu cần quay lại.
+- `fx_rate_to_usd` là `decimal(18,12)` ở mọi bảng silver. Trước 24/12 job Olist tạo `ecom__orders`, `ecom__order_items`, `ecom__payments` với `decimal(18,8)`: tỷ giá VND (~0,0000393) chỉ còn 3–4 chữ số có nghĩa, 68 đơn VN trượt kiểm `order_value_usd_consistent`. Đã sửa: job Olist cast `decimal(18,12)`; trên server đổi kiểu cột bằng Trino (Iceberg không tăng scale tại chỗ được nên `DROP COLUMN` + `ADD COLUMN`, rồi `MERGE` lại tỷ giá as-of từ `ecom__fx_rates` theo `purchase_date_local`), sau đó 0 đơn lệch ở cả 4 loại tiền. Snapshot trước khi sửa chỉ còn tới khi bảo trì 02:00 xoá snapshot cũ hơn 7 ngày (tức khoảng 31/12/2026).
 - Lần đầu chạy events với vài triệu sự kiện: DAG đặt 2 core, 3 GB/executor. `lh spark-submit` chỉ có 1 core, 1 GB nên rất chậm. Lần đầu nên chạy qua DAG.
 - Đã thử trên stack cô lập (lhtest) bằng output thật của generator: live-shop 6,5 phút (372 đơn, 773 phiên bản đơn, 17 nghìn sự kiện), replay BR/UK, cùng bronze giả cho Olist/UCI/Amazon/ECB/Bitext. Kết quả:
   - Mọi job silver đối soát `OK`, `dbt build` đạt 131/131.

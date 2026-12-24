@@ -2,6 +2,8 @@
 
 | Tài liệu | Nội dung |
 |---|---|
+| [thiet-ke-he-thong.md](thiet-ke-he-thong.md) | **Đọc đầu tiên.** Hệ thống như đang chạy: kiến trúc, thành phần, dòng chảy dữ liệu, lịch, chất lượng, ML, phục vụ, hiệu năng, theo dấu một đơn |
+| [thiet-ke-csdl.md](thiet-ke-csdl.md) | Thiết kế CSDL: nơi lưu, quy ước, mô hình thực thể, bảng bronze/silver/gold (khoá, phân vùng, số dòng), Postgres vận hành, từ điển cột |
 | [kien-truc-va-phuong-an.md](kien-truc-va-phuong-an.md) | Kiến trúc, quyết định chính, rủi ro |
 | [thiet-ke-ha-tang-core.md](thiet-ke-ha-tang-core.md) | Thiết kế hạ tầng giai đoạn 1 (service, cổng, tài nguyên, kiểm tra) |
 | [quy-tac-dung-chung.md](quy-tac-dung-chung.md) | Tài khoản, quyền, quy trình yêu cầu / báo lỗi |
