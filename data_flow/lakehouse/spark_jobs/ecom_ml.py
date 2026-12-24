@@ -192,7 +192,9 @@ def tai(ten):
     if not a:
         bao(f"  {ten}: chưa có bản active, bỏ qua chấm")
         return None, None
-    return PipelineModel.load(a[1]), f"{ten}-{a[0]}"
+    # Nạp bằng JVM: PipelineModel.load của PySpark đọc metadata bằng sc.textFile().first() = RDD Python trên executor
+    # (Python 3.10 ≠ driver 3.12 ⇒ PYTHON_VERSION_MISMATCH).
+    return PipelineModel._from_java(spark._jvm.org.apache.spark.ml.PipelineModel.load(a[1])), f"{ten}-{a[0]}"
 
 
 def xac_suat(df, labels, ten_lop):
