@@ -96,6 +96,8 @@ docker compose exec -T airflow-scheduler bash -c 'cd $DBT_PROJECT_DIR && /opt/db
 
 Job ML (M1) điền `sentiment_*` vào `ecom__reviews` thì phải ghi lại `_silver_ts`, nếu không gold incremental sẽ không thấy thay đổi.
 
+Khi silver đổi hàng loạt (lần đầu chấm ML, hoặc sau mỗi lần huấn luyện lại vì M1 chấm lại mọi review khi đổi version), MERGE incremental vượt `query.max-memory` 2 GB (`EXCEEDED_LOCAL_MEMORY_LIMIT`, HashBuilder ~1,6 GB). Trino **không chết** — chỉ query đó bị huỷ. Task `dbt_nang` tự bắt lỗi này và chạy lại 2 model bằng `--full-refresh` (CTAS) rồi build tiếp, không cần làm tay.
+
 Theo dõi: Grafana/Prometheus có `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` (job `trino`). Lưu ý giá trị này gồm cả rác chưa GC, nên cao hơn mức thực cần. Trino chết thì log có `Terminating due to java.lang.OutOfMemoryError`.
 
 ## 6. Dashboard Superset

@@ -32,7 +32,16 @@ with DAG(
     # lên ~4,9 GB (docs/huong-dan/thong-luong-silver-gold.md §5). Pool trino 1 slot: không để 2 lượt dbt cùng lúc.
     dbt_nang = BashOperator(
         task_id="dbt_nang",
-        bash_command="/opt/dbt-venv/bin/dbt build --select tag:nang --threads 1 --project-dir $DBT_PROJECT_DIR",
+        # MERGE incremental vượt giới hạn 2 GB/query khi silver đổi hàng loạt (vd. ML chấm lại sau khi
+        # huấn luyện mô hình mới) ⇒ dựng lại bằng full-refresh (CTAS, nhẹ hơn MERGE) rồi build tiếp.
+        bash_command=(
+            "D='/opt/dbt-venv/bin/dbt'; P='--threads 1 --project-dir '$DBT_PROJECT_DIR; "
+            "$D build --select tag:nang $P 2>&1 | tee /tmp/dbt_nang.log; s=${PIPESTATUS[0]}; "
+            "[ $s -eq 0 ] && exit 0; grep -q EXCEEDED_LOCAL_MEMORY_LIMIT /tmp/dbt_nang.log || exit $s; "
+            "echo '== vượt giới hạn bộ nhớ ⇒ full-refresh'; "
+            "$D run --select 'tag:nang,config.materialized:incremental' --full-refresh $P && "
+            "$D build --select tag:nang $P"
+        ),
         pool="trino",
     )
     dbt_gold = BashOperator(
