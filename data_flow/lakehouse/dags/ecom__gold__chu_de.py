@@ -46,9 +46,14 @@ with DAG(
         task_id="check_gold",
         conn_id="trino_default",
         sql="""
-            SELECT (SELECT count(*) FROM iceberg.gold.sales__daily) > 0
-               AND (SELECT count(*) FROM iceberg.silver.ecom__orders WHERE is_valid_sale)
-                 = (SELECT sum(n_orders) FROM iceberg.gold.sales__daily)
+            -- silver vẫn đổi trong lúc/sau khi build (DAG shop phút 10, race 24/12): số đơn ở gold phải nằm giữa
+            -- đơn hợp lệ không đổi sau lúc build và đơn hợp lệ hoặc vừa đổi sau lúc build.
+            WITH t0 AS (SELECT min(_gold_ts) AS t FROM iceberg.gold.sales__daily),
+                 s AS (SELECT count_if(is_valid_sale AND _silver_ts <= t.t) AS lo,
+                              count_if(is_valid_sale OR _silver_ts > t.t) AS hi
+                       FROM iceberg.silver.ecom__orders CROSS JOIN t0 t),
+                 g AS (SELECT count(*) AS n_rows, sum(n_orders) AS n FROM iceberg.gold.sales__daily)
+            SELECT g.n_rows > 0 AND g.n BETWEEN s.lo AND s.hi FROM s CROSS JOIN g
         """,
     )
     dbt_nang >> dbt_gold >> check_gold
