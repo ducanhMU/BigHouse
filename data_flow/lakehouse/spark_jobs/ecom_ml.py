@@ -31,6 +31,8 @@ ap.add_argument("--target-schema", default=None)
 ap.add_argument("--phan", default="all", choices=["all", "train", "score"])
 ap.add_argument("--huan-luyen", action="store_true", help="huấn luyện lại dù bản active còn mới")
 ap.add_argument("--tuoi-toi-da", type=int, default=7, help="ngày; bản active cũ hơn thì huấn luyện lại")
+ap.add_argument("--ap-m3", action="store_true",
+                help="áp M3 lên sản phẩm UCI 'unknown' (mặc định TẮT: kiểm tay 24/12 sai phần lớn, xem score_m3_uci)")
 args = ap.parse_args()
 
 spark = bat_dau("ecom_ml", args.target_schema)
@@ -308,7 +310,10 @@ def score_tickets():
 
 
 def score_m3_uci():
-    """Sản phẩm UCI mà luật từ khoá không gán được (và các sản phẩm mô hình đã gán): đoán lại hết mỗi lượt (vài nghìn),
+    """MẶC ĐỊNH TẮT (--ap-m3). Kiểm tay 24/12/2026 trên 25 mẫu: phần lớn sai (ghế, lọ đường, chuông gió → books_media_music):
+    M3 học tiêu đề Amazon (nhiều sách), mô tả hàng sỉ UCI viết hoa, ngắn, lệch miền. Cần dữ liệu huấn luyện gần UCI
+    hoặc mở rộng luật từ khoá trước khi bật.
+    Sản phẩm UCI mà luật từ khoá không gán được (và các sản phẩm mô hình đã gán): đoán lại hết mỗi lượt (vài nghìn),
     chỉ MERGE dòng đổi nhãn. Bảng ecom__product_category_pred để job UCI giữ nhãn mô hình khi dựng lại sản phẩm."""
     m, ten, _ = tai("m3-lr")
     if not m:
@@ -367,7 +372,10 @@ if args.phan in ("all", "train"):
 if args.phan in ("all", "score"):
     bao("Chấm điểm")
     score_tickets()
-    score_m3_uci()
+    if args.ap_m3:
+        score_m3_uci()
+    else:
+        bao("  M3 UCI: không áp (mặc định tắt, xem score_m3_uci)")
     score_lexicon_pt()
     score_m1_reviews()
 print("== TÓM TẮT ecom_ml\n" + "\n".join(tom_tat))
