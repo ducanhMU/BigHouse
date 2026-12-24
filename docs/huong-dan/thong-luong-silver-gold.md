@@ -24,7 +24,7 @@ Hàm dùng chung: `spark_jobs/ecom_chung.py` (đọc bronze, cờ, cách ly, MER
   - `ecom__event_receipts`: (topic, partition, offset) → event_id, dùng để đếm S-DUP.
   - `ecom__generator_runs`, `ecom__generator_injected`, `ecom__generator_ticket_labels`: manifest generator.
 - R-EVT-08 (purchase không có đơn) tính ở `gold.dq__reconciliation`, vì phải chờ đơn về.
-- ML (M1–M4, lexicon-pt): DAG `ecom__ml__mo_hinh`, xem §7. Chưa có: M5 (phiên có mua), M6 (gợi ý `reco__*`), đều là P3.
+- ML (M1–M6, lexicon-pt): DAG `ecom__ml__mo_hinh`, xem §7. Gold `reco__interactions` (dbt) là đầu vào của M6.
 
 ## 2. Lần đầu trên server (root, `/opt/lakehouse`)
 
@@ -64,7 +64,7 @@ Job đọc silver theo thứ tự `dev_<tên>` rồi mới đến `silver`, nên
 
 ## 4. Lưu ý
 
-- `ecom__orders` và các bảng giao dịch khác do job Olist tạo trước trên server mang `fx_rate_to_usd decimal(18,8)`, nên tỷ giá VND chỉ còn 4 chữ số có nghĩa (sai khoảng 0,01 %). Muốn đúng `decimal(18,12)` thì job Olist cast `decimal(18,12)` và tạo lại bảng.
+- `fx_rate_to_usd` là `decimal(18,12)` ở mọi bảng silver. Trước 24/12 job Olist tạo `ecom__orders`, `ecom__order_items`, `ecom__payments` với `decimal(18,8)`: tỷ giá VND (~0,0000393) chỉ còn 3–4 chữ số có nghĩa, 68 đơn VN trượt kiểm `order_value_usd_consistent`. Đã sửa: job Olist cast `decimal(18,12)`; trên server đổi kiểu cột bằng Trino (Iceberg không tăng scale tại chỗ được nên `DROP COLUMN` + `ADD COLUMN`, rồi `MERGE` lại tỷ giá as-of từ `ecom__fx_rates` theo `purchase_date_local`), sau đó 0 đơn lệch ở cả 4 loại tiền. Snapshot cũ vẫn còn trong Iceberg nếu cần quay lại.
 - Lần đầu chạy events với vài triệu sự kiện: DAG đặt 2 core, 3 GB/executor. `lh spark-submit` chỉ có 1 core, 1 GB nên rất chậm. Lần đầu nên chạy qua DAG.
 - Đã thử trên stack cô lập (lhtest) bằng output thật của generator: live-shop 6,5 phút (372 đơn, 773 phiên bản đơn, 17 nghìn sự kiện), replay BR/UK, cùng bronze giả cho Olist/UCI/Amazon/ECB/Bitext. Kết quả:
   - Mọi job silver đối soát `OK`, `dbt build` đạt 131/131.
@@ -117,7 +117,7 @@ make superset-dashboards      # = infra/superset/dashboards/tao_dashboard.py + k
 | `tieng-noi-khach-hang` | Review theo tháng/cảm xúc, danh mục bị chê, giao trễ ↔ đánh giá, ticket theo intent/mức khẩn |
 | `giao-hang-tra-hang` | Ngày giao TB/P90, % trễ theo vùng, trả hàng theo danh mục/lý do, trạng thái và thời gian xử lý đơn |
 | `chat-luong-du-lieu` | Độ tươi bảng silver, đối soát chưa đạt, luật DQ, lỗi chèn ↔ phát hiện (generator) |
-| `mo-hinh-ml` | Tập huấn luyện M1–M3, đặc trưng phiên, độ chính xác M2 trên ticket thật |
+| `mo-hinh-ml` | Tập huấn luyện M1–M3, đặc trưng phiên, độ chính xác M2 trên ticket thật, các lần huấn luyện, M5 đặc trưng quan trọng + tỷ lệ mua thật theo nhóm điểm, M6 sản phẩm được gợi ý nhiều nhất + sản phẩm tương tự |
 
 Bộ lọc gốc "Thị trường" và "Thời gian" áp lên mọi chart có cột cùng tên. Cache chart là 1 giờ. Ba dataset ảo (`v_funnel_buoc`, `v_review_thang`, `v_ml_tap_huan_luyen`) và `v_dq_kich_ban_moi_nhat` được khai trong script.
 
@@ -125,7 +125,9 @@ Bộ lọc gốc "Thị trường" và "Thời gian" áp lên mọi chart có c�
 
 ## 7. Spark ML (`ecom__ml__mo_hinh`, `spark_jobs/ecom_ml.py`)
 
-Chạy hằng ngày 04:50 UTC. Huấn luyện khi chưa có bản active hoặc bản active đã cũ ≥ 7 ngày; muốn huấn luyện lại tay thì trigger với conf `{"huan_luyen": true}`. Sau đó chấm các dòng silver chưa chấm hoặc chấm bằng bản cũ, và ghi lại `_silver_ts` để gold incremental thấy thay đổi.
+Chạy hằng ngày 04:50 UTC. Huấn luyện khi chưa có bản active, hoặc bản active quá tuổi: M1–M4 học trên dữ liệu tĩnh (Amazon, Bitext) nên không tự học lại; M5 7 ngày; M6 mỗi lượt. Trigger tay với conf `{"huan_luyen": true}` thì học lại tất cả. Muốn học lại riêng một mô hình: `UPDATE iceberg.gold.ml__model_runs SET is_active = false WHERE model_name = '<tên>' AND is_active` rồi trigger thường.
+
+Chấm review: chỉ review **chưa có điểm M1** (mọi phiên bản). Học lại M1 không tự chấm lại 4,6 triệu review cũ; muốn chấm lại thì conf `{"cham_lai": true}` (Spark > 1 giờ, gold `dbt_nang` sẽ tự full-refresh, §5). Mọi lần chấm ghi lại `_silver_ts` để gold incremental thấy thay đổi.
 
 | Mô hình | Huấn luyện | Áp vào | Kết quả 24/12 |
 |---|---|---|---|
@@ -134,8 +136,14 @@ Chạy hằng ngày 04:50 UTC. Huấn luyện khi chưa có bản active hoặc 
 | M3 `m3-lr` | 112k tiêu đề Amazon → 15 danh mục | **không áp** (`--ap-m3` mặc định tắt) | 0,768 trên Amazon. Kiểm tay 25 mẫu UCI phần lớn sai (lệch miền: Amazon nhiều sách, UCI là mô tả hàng sỉ viết hoa) |
 | M4 `m4-lda` | 15k review 1–2 sao × 10 danh mục, LDA k=5 | `gold.cx__complaint_topics` | top 10 từ mỗi chủ đề, số review, ví dụ |
 | `lexicon-pt-v1` | luật, từ điển trong `ecom_ml.py` | `ecom__reviews` (pt, Olist) | 99.224 review; review không có từ nào trong từ điển thì nhãn NULL |
+| M5 `m5-gbt` | `gold.ml__session_features` 80 % (giảm mẫu phiên không mua 1:4), GBT 40 cây sâu 5 | `gold.ml__session_purchase_scores` (phiên 3 ngày gần nhất), `gold.ml__m5_feature_importance` | AUC 0,976, AUC-PR 0,58 (tỷ lệ mua gốc 2,1 %) trên 20 % giữ lại. Tỷ lệ mua thật tăng đều theo nhóm điểm (0,1 % → 50–99 %). Điểm là để **xếp hạng**: vì giảm mẫu nên xác suất cao hơn thực tế |
+| M6 `m6-als` | `gold.reco__interactions` (xem 1, giỏ 3, mua 5, review ≥ 4 sao +2; trọng số `log1p`), khách ≥ 2 sản phẩm, ALS implicit rank 32 | `gold.reco__user_top_n` (top 10 chưa mua), `gold.reco__item_similar` (cosine vector ALS, 2.000 sản phẩm nhiều tương tác nhất) | precision@10 0,078 so với 0,025 của gợi ý "bán chạy nhất" (16,5k khách, giấu 20 % sản phẩm của khách ≥ 5 sản phẩm) |
 
 Mô hình lưu ở `s3a://warehouse/models/<tên>/<phiên bản>/`; mỗi lần huấn luyện ghi một dòng vào `gold.ml__model_runs` (`metrics` là map, `is_active`).
+
+M5 bản đầu (24/12) dùng cả `n_events`, `n_page_views`, `duration_s`, `is_logged_in` và cho AUC 0,999: đó là rò rỉ nhãn, vì các cột này đếm cả checkout/thanh toán/purchase của chính phiên và mua thì bắt buộc đăng nhập. Bản hiện tại chỉ dùng tín hiệu có trước lúc mua (giờ, thứ, tìm kiếm, xem, thêm giỏ, khách quay lại, thị trường, thiết bị, nguồn).
+
+UCI: thay vì M3, đã bổ sung luật từ khoá trong `ecom_silver__uci.py` (nhóm luật mới đặt sau nhóm cũ, không đổi sản phẩm đã gán): `unknown` giảm từ 1.441 xuống 784 / 5.070 sản phẩm; soát 25 mẫu đều hợp lý. Phần còn lại phần lớn là mô tả mơ hồ (bộ quà, màu sắc, hàng hiệu riêng).
 
 Những điều đã gặp khi chạy trên cụm (Python ở executor là 3.10, ở driver là 3.12):
 - `spark.createDataFrame(list)` và `PipelineModel.load` của PySpark đều chạy RDD Python trên executor nên lỗi `PYTHON_VERSION_MISMATCH`. Đã dựng DataFrame nhỏ bằng `F.lit`/`explode` và nạp mô hình bằng JVM (`PipelineModel._from_java(spark._jvm....load)`).
