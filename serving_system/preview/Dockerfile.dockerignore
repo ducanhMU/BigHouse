@@ -1,0 +1,9 @@
+**
+!chat/
+!chat/**
+!frontend/
+!frontend/**
+**/__pycache__/
+**/.env*
+!scripts
+!scripts/**

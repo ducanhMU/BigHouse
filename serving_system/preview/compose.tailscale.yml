@@ -1,0 +1,22 @@
+name: dev_xuan_kien_bighouse_tailscale
+
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TS_HOSTNAME: bighouse-chat
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_AUTH_ONCE: 'true'
+      TS_USERSPACE: 'true'
+      TS_EXTRA_ARGS: --accept-dns=false --accept-routes=false
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 128m
+    cpus: 0.25
+
+volumes:
+  tailscale-state:

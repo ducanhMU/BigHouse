@@ -1,11 +1,56 @@
-# Service của serving system (xuan_kien). Tên service bắt đầu bằng "serving-".
-# Ví dụ:
-# services:
-#   serving-chatbot:
-#     build: ./chatbot
-#     profiles: [serving]
-#     restart: unless-stopped
-#     environment:
-#       PG_DSN: postgresql://serving:${PG_SERVING_PASSWORD}@postgres:5432/serving
-#     ports: ["${BIND_IP}:8501:8501"]
-services: {}
+# Service names must start with serving- for `lh deploy serving`.
+services:
+  serving-chat:
+    build:
+      context: .
+      dockerfile: preview/Dockerfile
+    profiles: [serving]
+    restart: unless-stopped
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_EMBED_MODEL: ${GEMINI_EMBED_MODEL:-gemini-embedding-001}
+      ENABLE_USER_RBAC: ${ENABLE_USER_RBAC:-false}
+      TRINO_HOST: trino
+      TRINO_PORT: "8443"
+      TRINO_VERIFY_SSL: "false"
+      TRINO_SERVING_USER: serving_user
+      TRINO_SERVING_USER_PASSWORD: ${TRINO_SERVING_USER_PASSWORD:-}
+      TRINO_SERVING_OPS_USER: serving_ops
+      TRINO_SERVING_OPS_PASSWORD: ${TRINO_SERVING_OPS_PASSWORD:-}
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_SERVING_USER: serving_user
+      SUPERSET_SERVING_USER_PASSWORD: ${SUPERSET_SERVING_USER_PASSWORD:-}
+      OPENMETADATA_URL: http://openmetadata:8585
+      OPENMETADATA_SERVING_BOT_TOKEN: ${OPENMETADATA_SERVING_BOT_TOKEN:-}
+      PROMETHEUS_URL: http://prometheus:9090
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ES_SERVING_OPS_USER: serving_ops
+      ES_SERVING_OPS_PASSWORD: ${ES_SERVING_OPS_PASSWORD:-}
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_SERVING_OPS_USER: serving_ops
+      AIRFLOW_SERVING_OPS_PASSWORD: ${AIRFLOW_SERVING_OPS_PASSWORD:-}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: serving
+      POSTGRES_DB: serving
+      PG_SERVING_PASSWORD: ${PG_SERVING_PASSWORD:-}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_DB: "2"
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8501:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/chat/status', timeout=3).read()",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    mem_limit: 512m
+    cpus: 0.75

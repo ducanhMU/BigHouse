@@ -1,0 +1,11 @@
+services:
+  stable-tunnel:
+    image: ngrok/ngrok:3
+    restart: unless-stopped
+    depends_on: [gateway]
+    env_file:
+      - ${BIGHOUSE_PREVIEW_SECRETS_DIR:?Set the preview credentials directory}/ngrok.env
+    command: ["http", "http://gateway:8080", "--inspect=false", "--log=stdout"]
+    mem_limit: 96m
+    cpus: 0.25
+    networks: [edge]
