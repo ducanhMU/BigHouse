@@ -41,9 +41,9 @@
     chat_only: 'Chat only',
   };
   const MODE_META = {
-    auto: { icon: '#i-spark', tone: 'purple', sub: 'Data · Catalog · Ops', desc: 'Tất cả 7 nguồn chỉ đọc Lakehouse' },
-    data: { icon: '#i-chart', tone: 'green', sub: 'Gold & Superset', desc: '37 bảng iceberg.gold & 22 charts' },
-    catalog: { icon: '#i-database', tone: 'blue', sub: 'OpenMetadata', desc: 'Schema, mô tả cột & lineage' },
+    auto: { icon: '#i-spark', tone: 'purple', sub: 'Data · Catalog · Ops', desc: 'Tất cả 8 nguồn chỉ đọc Lakehouse' },
+    data: { icon: '#i-chart', tone: 'green', sub: 'Gold · BI · RAG', desc: '37 bảng gold, Superset & tìm SP RAG' },
+    catalog: { icon: '#i-database', tone: 'blue', sub: 'OpenMetadata · Docs', desc: 'Schema, lineage & thuật ngữ RAG' },
     ops: { icon: '#i-flow', tone: 'peach', sub: 'Prom · ES · AF · Trino', desc: 'Metrics, log, DAG & ingest_log' },
     chat_only: { icon: '#i-chat', tone: 'slate', sub: 'Gemini only', desc: 'Chỉ Gemini, không gọi tool' },
   };
@@ -104,9 +104,10 @@
 
   function activeMode() {
     const modes = availableModes();
-    const chosen = modes.find((m) => m.id === selectedMode && m.available);
+    const usable = (m) => m.available && m.allowed !== false;
+    const chosen = modes.find((m) => m.id === selectedMode && usable(m));
     if (chosen) return chosen.id;
-    const fallback = modes.find((m) => m.id === builtIn?.mode && m.available) ?? modes.find((m) => m.available);
+    const fallback = modes.find((m) => m.id === builtIn?.mode && usable(m)) ?? modes.find(usable);
     return fallback?.id || 'chat_only';
   }
 
@@ -122,23 +123,24 @@
     triggerIcon.className = `mode-trigger-icon ${activeMeta.tone}`;
     triggerIcon.querySelector('use').setAttribute('href', activeMeta.icon);
     $('#modeTriggerLabel').textContent = activeObj?.label || MODE_LABELS[current] || current;
-    $('#modeTriggerSub').textContent = activeMeta.sub;
+    $('#modeTriggerSub').textContent = builtIn?.user ? `${activeMeta.sub} · ${builtIn.user}` : activeMeta.sub;
 
     const template = $('#modeOptionTemplate');
     const rows = builtIn.modes.map((m) => {
       const row = template.content.firstElementChild.cloneNode(true);
       const meta = MODE_META[m.id] || MODE_META.chat_only;
       const isActive = m.id === current;
+      const allowed = m.allowed !== false;
       row.dataset.mode = m.id;
-      row.disabled = !m.available;
+      row.disabled = !m.available || !allowed;
       row.setAttribute('aria-pressed', String(isActive));
       const iconBox = row.querySelector('.mode-icon');
       iconBox.className = `mode-icon ${meta.tone}`;
       iconBox.querySelector('use').setAttribute('href', meta.icon);
       row.querySelector('strong').textContent = m.label;
-      row.querySelector('small').textContent = meta.desc || m.description || '';
+      row.querySelector('small').textContent = m.description || meta.desc || '';
       const status = row.querySelector('.mode-status');
-      status.textContent = isActive ? 'Active' : m.available ? 'Available' : 'Off';
+      status.textContent = isActive ? 'Active' : !allowed ? 'No access' : m.available ? 'Available' : 'Off';
       status.classList.toggle('active', isActive);
       return row;
     });
@@ -171,6 +173,7 @@
     const names = [];
     if (c.trino_gold) names.push('Trino gold');
     if (c.superset) names.push('Superset');
+    if (c.pgvector) names.push('pgvector RAG');
     if (c.openmetadata) names.push('OpenMetadata');
     if (c.prometheus) names.push('Prometheus');
     if (c.elasticsearch) names.push('Elasticsearch');
@@ -196,15 +199,15 @@
         $('#composerNote').textContent = 'Set GEMINI_API_KEY in BigHouse/.env and restart the chat server.';
       } else if (mode === 'data') {
         $('#connectionLabel').textContent = 'Data (Gold & BI)';
-        $('#composerNote').textContent = 'Read-only Data scope (Superset API + 37 iceberg.gold tables).';
+        $('#composerNote').textContent = 'Read-only Data scope (Superset, 37 iceberg.gold tables & pgvector RAG).';
       } else if (mode === 'catalog') {
         $('#connectionLabel').textContent = 'Catalog (OM)';
-        $('#composerNote').textContent = 'Read-only OpenMetadata scope (schemas, descriptions, lineage).';
+        $('#composerNote').textContent = 'Read-only OpenMetadata scope (schemas, descriptions, lineage & glossary RAG).';
       } else if (mode === 'ops') {
         $('#connectionLabel').textContent = 'Ops & Logs';
         $('#composerNote').textContent = 'Read-only Ops scope (Prometheus, Elasticsearch, Airflow API v2, Trino ops).';
       } else if (mode === 'auto' && sources.length) {
-        $('#connectionLabel').textContent = sources.length >= 6 ? 'Full Lakehouse' : 'Catalog & Logs';
+        $('#connectionLabel').textContent = builtIn.user === 'analyst' ? 'Data & Catalog' : (sources.length >= 6 ? 'Full Lakehouse' : 'Catalog & Logs');
         $('#composerNote').textContent = `Connected read-only: ${sources.join(', ')}.`;
       } else {
         $('#connectionLabel').textContent = 'Chat only';

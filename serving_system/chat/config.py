@@ -1,4 +1,4 @@
-"""Environment configuration for BigHouse Chat and read-only lakehouse connectors."""
+"""Environment configuration for BigHouse Chat and all read-only lakehouse connectors."""
 
 from dataclasses import dataclass
 import os
@@ -39,7 +39,9 @@ def _env_int(name: str, default: int) -> int:
 class Settings:
     gemini_api_key: str
     gemini_chat_model: str
+    gemini_embed_model: str
     http_timeout_seconds: float
+    enable_user_rbac: bool
 
     # Data Agent — Trino iceberg.gold (serving_user, SELECT gold)
     trino_host: str
@@ -76,6 +78,18 @@ class Settings:
     trino_ops_user: str
     trino_ops_password: str
 
+    # Shared — PostgreSQL serving (pgvector RAG + audit)
+    pg_host: str
+    pg_port: int
+    pg_user: str
+    pg_password: str
+    pg_db: str
+
+    # Shared — Redis DB 2 (metadata cache)
+    redis_host: str
+    redis_port: int
+    redis_db: int
+
     @property
     def trino_gold_configured(self) -> bool:
         return bool(self.trino_host and self.trino_gold_user and self.trino_gold_password)
@@ -105,8 +119,16 @@ class Settings:
         return bool(self.trino_host and self.trino_ops_user and self.trino_ops_password)
 
     @property
+    def pg_rag_configured(self) -> bool:
+        return bool(self.pg_host and self.pg_user and self.pg_password and self.pg_db)
+
+    @property
+    def redis_configured(self) -> bool:
+        return bool(self.redis_host)
+
+    @property
     def data_enabled(self) -> bool:
-        return self.trino_gold_configured or self.superset_configured
+        return self.trino_gold_configured or self.superset_configured or self.pg_rag_configured
 
     @property
     def catalog_enabled(self) -> bool:
@@ -138,6 +160,7 @@ class Settings:
             "elasticsearch": self.elasticsearch_configured,
             "airflow": self.airflow_configured,
             "trino_ops": self.trino_ops_configured,
+            "pgvector": self.pg_rag_configured,
         }
 
 
@@ -168,10 +191,17 @@ def load_settings() -> Settings:
     if af_pass and not af_url:
         af_url = "http://airflow-apiserver:8080"
 
+    pg_pass = _env("PG_SERVING_PASSWORD") or _env("POSTGRES_PASSWORD")
+    pg_host = _env("POSTGRES_HOST")
+    if pg_pass and not pg_host:
+        pg_host = "postgres"
+
     return Settings(
         gemini_api_key=_env("GEMINI_API_KEY"),
         gemini_chat_model=_env("GEMINI_CHAT_MODEL"),
+        gemini_embed_model=_env("GEMINI_EMBED_MODEL", "gemini-embedding-001"),
         http_timeout_seconds=_env_float("HTTP_TIMEOUT_SECONDS", 10.0),
+        enable_user_rbac=_env_bool("ENABLE_USER_RBAC", False),
         trino_host=trino_host,
         trino_port=_env_int("TRINO_PORT", 8443),
         trino_verify_ssl=_env_bool("TRINO_VERIFY_SSL", False),
@@ -193,4 +223,12 @@ def load_settings() -> Settings:
         airflow_password=af_pass,
         trino_ops_user=_env("TRINO_SERVING_OPS_USER", "serving_ops"),
         trino_ops_password=trino_ops_pass,
+        pg_host=pg_host,
+        pg_port=_env_int("POSTGRES_PORT", 5432),
+        pg_user=_env("POSTGRES_USER", "serving"),
+        pg_password=pg_pass,
+        pg_db=_env("POSTGRES_DB", "serving"),
+        redis_host=_env("REDIS_HOST"),
+        redis_port=_env_int("REDIS_PORT", 6379),
+        redis_db=_env_int("REDIS_DB", 2),
     )
