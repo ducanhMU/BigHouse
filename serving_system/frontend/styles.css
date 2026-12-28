@@ -113,11 +113,37 @@ button.model-row:disabled { cursor: default; }
   overflow-wrap: normal;
 }
 .message-markdown pre code { padding: 0; background: transparent; line-height: 1.5; }
-.message-markdown .markdown-table { overflow-x: auto; }
-.message-markdown table { border-collapse: collapse; font-size: .95em; }
+.message-markdown .markdown-table {
+  overflow-x: auto;
+  border: 1px solid #e4dfed;
+  border-radius: 10px;
+  background: #fff;
+}
+.message-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .875em;
+  font-variant-numeric: tabular-nums;
+}
 .message-markdown th,
-.message-markdown td { border: 1px solid #e4dfed; padding: .35em .65em; }
-.message-markdown th { background: #f3eff9; }
+.message-markdown td {
+  border-bottom: 1px solid #ede9f5;
+  border-right: 1px solid #ede9f5;
+  padding: .5rem .85rem;
+  vertical-align: top;
+}
+.message-markdown th:last-child,
+.message-markdown td:last-child { border-right: 0; }
+.message-markdown tbody tr:last-child td { border-bottom: 0; }
+.message-markdown th {
+  background: #f4f0fb;
+  color: #2f2942;
+  font-weight: 650;
+  text-align: left;
+  white-space: nowrap;
+}
+.message-markdown tbody tr:nth-child(even) td { background: #faf8fd; }
+.message-markdown tbody tr:hover td { background: #f2ecfa; }
 
 .message-heading {
   display: flex;

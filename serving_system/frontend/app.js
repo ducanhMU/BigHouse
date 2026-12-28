@@ -74,8 +74,99 @@
     markdown.renderer.rules.table_close = () => '</table></div>\n';
   }
 
+  function normalizeMarkdownTables(raw) {
+    if (typeof raw !== 'string' || !raw.includes('|')) return raw;
+
+    const splitCells = (line) => {
+      let s = line.trim();
+      if (s.startsWith('|')) s = s.slice(1);
+      if (s.endsWith('|')) s = s.slice(0, -1);
+      return s.split('|').map((c) => c.trim());
+    };
+
+    const isSepCell = (cell) => /^:?-{2,}:?$/.test(cell.trim());
+
+    const parseSeparatorLine = (line) => {
+      const expanded = line.replace(/(:?-{2,}:?)(?=\s+:?-{2,}:?)/g, '$1 |');
+      const cells = splitCells(expanded);
+      if (!cells.length || !cells.every((c) => c && isSepCell(c))) return null;
+      return cells;
+    };
+
+    // Pass 1: expand flattened single-line tables ("| a | b | | :--- | :--- | | 1 | 2 |") outside code fences.
+    const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+    const expandedLines = [];
+    let fence = null;
+    for (const line of lines) {
+      const fenceMatch = line.match(/^\s*(```+|~~~+)/);
+      if (fenceMatch) {
+        const mark = fenceMatch[1][0];
+        if (!fence) fence = mark;
+        else if (fence === mark) fence = null;
+        expandedLines.push(line);
+        continue;
+      }
+      if (!fence && /\|\s*\|/.test(line) && /\|\s*:?-{2,}:?/.test(line)) {
+        const firstPipe = line.indexOf('|');
+        const prefix = line.slice(0, firstPipe).trim();
+        const tablePart = line.slice(firstPipe);
+        if (prefix) expandedLines.push(prefix, '');
+        expandedLines.push(...tablePart.replace(/\|\s*\|/g, '|\n|').split('\n'));
+      } else {
+        expandedLines.push(line);
+      }
+    }
+
+    // Pass 2: normalize separator pipe counts, body cell padding, and blank lines around tables.
+    const out = [];
+    fence = null;
+    for (let i = 0; i < expandedLines.length; i++) {
+      const line = expandedLines[i];
+      const fenceMatch = line.match(/^\s*(```+|~~~+)/);
+      if (fenceMatch) {
+        const mark = fenceMatch[1][0];
+        if (!fence) fence = mark;
+        else if (fence === mark) fence = null;
+        out.push(line);
+        continue;
+      }
+      if (!fence && i + 1 < expandedLines.length && line.includes('|')) {
+        const sepCells = parseSeparatorLine(expandedLines[i + 1]);
+        if (sepCells) {
+          const headerCells = splitCells(line);
+          if (headerCells.length >= 2) {
+            const colCount = headerCells.length;
+            const normSep = Array.from({ length: colCount }, (_, k) => sepCells[k] || '---');
+            if (out.length && out[out.length - 1].trim() !== '') out.push('');
+            out.push(`| ${headerCells.join(' | ')} |`);
+            out.push(`| ${normSep.join(' | ')} |`);
+            i += 2;
+            while (i < expandedLines.length) {
+              const rowLine = expandedLines[i];
+              if (!rowLine.trim() || !rowLine.includes('|') || /^\s*(```+|~~~+|#{1,6}\s|[-*]\s|\d+\.\s)/.test(rowLine)) {
+                break;
+              }
+              const rowCells = splitCells(rowLine);
+              while (rowCells.length < colCount) rowCells.push('');
+              if (rowCells.length > colCount) {
+                rowCells.splice(colCount - 1, rowCells.length - colCount + 1, rowCells.slice(colCount - 1).join(' | '));
+              }
+              out.push(`| ${rowCells.join(' | ')} |`);
+              i += 1;
+            }
+            if (i < expandedLines.length && expandedLines[i].trim() !== '') out.push('');
+            i -= 1;
+            continue;
+          }
+        }
+      }
+      out.push(line);
+    }
+    return out.join('\n');
+  }
+
   function renderReply(element, content) {
-    if (markdown) element.innerHTML = markdown.render(content);
+    if (markdown) element.innerHTML = markdown.render(normalizeMarkdownTables(content));
     else element.textContent = content;
   }
 
