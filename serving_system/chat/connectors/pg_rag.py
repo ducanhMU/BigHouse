@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from google import genai
@@ -13,6 +14,7 @@ from psycopg.rows import dict_row
 from chat.config import Settings
 
 EMBED_DIM = 768
+LOGGER = logging.getLogger(__name__)
 
 SCHEMA_SQL = f"""
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -97,6 +99,13 @@ class PgVectorRAGClient:
         )
         return list(res.embeddings[0].values)
 
+    def _try_embed_query_sync(self, text: str) -> str | None:
+        try:
+            return vector_literal(self._embed_query_sync(text))
+        except Exception as exc:
+            LOGGER.warning("pgvector embed fallback to lexical search: %s", type(exc).__name__)
+            return None
+
     def _stats_sync(self) -> dict[str, int]:
         with self._connect() as conn:
             kb = conn.execute("SELECT count(*) AS c FROM kb_documents").fetchone()["c"]
@@ -111,40 +120,57 @@ class PgVectorRAGClient:
         q_clean = (query or "").strip()
         if not q_clean:
             return {"error": "query là bắt buộc."}
-        qvec = vector_literal(self._embed_query_sync(q_clean))
-        sql = """
-        WITH vec AS (
-            SELECT doc_id, row_number() OVER (ORDER BY embedding <=> %s::vector) AS rnk
+        qvec = self._try_embed_query_sync(q_clean)
+        if qvec is not None:
+            sql = """
+            WITH vec AS (
+                SELECT doc_id, row_number() OVER (ORDER BY embedding <=> %s::vector) AS rnk
+                FROM kb_documents
+                ORDER BY embedding <=> %s::vector
+                LIMIT 25
+            ),
+            lex AS (
+                SELECT doc_id, row_number() OVER (ORDER BY ts_rank_cd(tsv, plainto_tsquery('simple', %s)) DESC) AS rnk
+                FROM kb_documents
+                WHERE tsv @@ plainto_tsquery('simple', %s)
+                LIMIT 25
+            ),
+            fused AS (
+                SELECT coalesce(vec.doc_id, lex.doc_id) AS doc_id,
+                       coalesce(1.0 / (60 + vec.rnk), 0.0) + coalesce(1.0 / (60 + lex.rnk), 0.0) AS rrf_score
+                FROM vec FULL OUTER JOIN lex ON vec.doc_id = lex.doc_id
+                ORDER BY rrf_score DESC
+                LIMIT %s
+            )
+            SELECT k.doc_id, k.source_type, k.title, left(k.content, 900) AS content,
+                   k.metadata, round(f.rrf_score::numeric, 5) AS score
+            FROM fused f
+            JOIN kb_documents k ON k.doc_id = f.doc_id
+            ORDER BY f.rrf_score DESC;
+            """
+            params: tuple[Any, ...] = (qvec, qvec, q_clean, q_clean, safe_limit)
+            source = "pgvector.kb_documents (Hybrid RRF)"
+        else:
+            sql = """
+            SELECT doc_id, source_type, title, left(content, 900) AS content,
+                   metadata, round(ts_rank_cd(tsv, websearch_to_tsquery('simple', %s))::numeric, 5) AS score
             FROM kb_documents
-            ORDER BY embedding <=> %s::vector
-            LIMIT 25
-        ),
-        lex AS (
-            SELECT doc_id, row_number() OVER (ORDER BY ts_rank_cd(tsv, plainto_tsquery('simple', %s)) DESC) AS rnk
-            FROM kb_documents
-            WHERE tsv @@ plainto_tsquery('simple', %s)
-            LIMIT 25
-        ),
-        fused AS (
-            SELECT coalesce(vec.doc_id, lex.doc_id) AS doc_id,
-                   coalesce(1.0 / (60 + vec.rnk), 0.0) + coalesce(1.0 / (60 + lex.rnk), 0.0) AS rrf_score
-            FROM vec FULL OUTER JOIN lex ON vec.doc_id = lex.doc_id
-            ORDER BY rrf_score DESC
-            LIMIT %s
-        )
-        SELECT k.doc_id, k.source_type, k.title, left(k.content, 900) AS content,
-               k.metadata, round(f.rrf_score::numeric, 5) AS score
-        FROM fused f
-        JOIN kb_documents k ON k.doc_id = f.doc_id
-        ORDER BY f.rrf_score DESC;
-        """
+            WHERE tsv @@ websearch_to_tsquery('simple', %s)
+               OR title ILIKE %s OR content ILIKE %s
+            ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('simple', %s)) DESC, updated_at DESC
+            LIMIT %s;
+            """
+            like_q = f"%{q_clean[:60]}%"
+            params = (q_clean, q_clean, like_q, like_q, q_clean, safe_limit)
+            source = "pgvector.kb_documents (Lexical fallback)"
+
         with self._connect() as conn:
-            rows = conn.execute(sql, (qvec, qvec, q_clean, q_clean, safe_limit)).fetchall()
+            rows = conn.execute(sql, params).fetchall()
         for r in rows:
             if r.get("score") is not None:
                 r["score"] = float(r["score"])
         return {
-            "source": "pgvector.kb_documents (Hybrid RRF)",
+            "source": source,
             "query": q_clean,
             "returned": len(rows),
             "documents": rows,
@@ -165,7 +191,7 @@ class PgVectorRAGClient:
         q_clean = (query or "").strip()
         if not q_clean:
             return {"error": "query là bắt buộc."}
-        qvec = vector_literal(self._embed_query_sync(q_clean))
+        qvec = self._try_embed_query_sync(q_clean)
         clauses = ["1=1"]
         filter_params: list[Any] = []
         if max_price_usd is not None:
@@ -179,42 +205,73 @@ class PgVectorRAGClient:
             filter_params.append(f"%{market.strip().upper()}%")
         where = " AND ".join(clauses)
 
-        sql = f"""
-        WITH vec AS (
-            SELECT product_key, row_number() OVER (ORDER BY embedding <=> %s::vector) AS rnk
+        if qvec is not None:
+            sql = f"""
+            WITH vec AS (
+                SELECT product_key, row_number() OVER (ORDER BY embedding <=> %s::vector) AS rnk
+                FROM product_embeddings
+                WHERE {where}
+                ORDER BY embedding <=> %s::vector
+                LIMIT 40
+            ),
+            lex AS (
+                SELECT product_key, row_number() OVER (ORDER BY ts_rank_cd(tsv, plainto_tsquery('simple', %s)) DESC) AS rnk
+                FROM product_embeddings
+                WHERE ({where}) AND tsv @@ plainto_tsquery('simple', %s)
+                LIMIT 40
+            ),
+            fused AS (
+                SELECT coalesce(vec.product_key, lex.product_key) AS product_key,
+                       coalesce(1.0 / (60 + vec.rnk), 0.0) + coalesce(1.0 / (60 + lex.rnk), 0.0) AS rrf_score
+                FROM vec FULL OUTER JOIN lex ON vec.product_key = lex.product_key
+                ORDER BY rrf_score DESC
+                LIMIT %s
+            )
+            SELECT p.product_key, p.markets, p.category_l1, p.category_l2,
+                   p.price_usd, p.avg_rating, p.n_reviews, left(p.doc_text, 420) AS doc_text,
+                   round(f.rrf_score::numeric, 5) AS score
+            FROM fused f
+            JOIN product_embeddings p ON p.product_key = f.product_key
+            ORDER BY f.rrf_score DESC;
+            """
+            params = [qvec, *filter_params, qvec, q_clean, *filter_params, q_clean, safe_limit]
+            source = "pgvector.product_embeddings (Hybrid RRF)"
+            with self._connect() as conn:
+                rows = conn.execute(sql, params).fetchall()
+        else:
+            # Lexical OR-token fallback when embedding API quota is exhausted.
+            tokens = [tok for tok in q_clean.replace("(", " ").replace(")", " ").split() if len(tok) >= 2][:6]
+            or_query = " OR ".join(tokens) if tokens else q_clean
+            sql_lex = f"""
+            SELECT product_key, markets, category_l1, category_l2,
+                   price_usd, avg_rating, n_reviews, left(doc_text, 420) AS doc_text,
+                   round(ts_rank_cd(tsv, websearch_to_tsquery('simple', %s))::numeric, 5) AS score
             FROM product_embeddings
-            WHERE {where}
-            ORDER BY embedding <=> %s::vector
-            LIMIT 40
-        ),
-        lex AS (
-            SELECT product_key, row_number() OVER (ORDER BY ts_rank_cd(tsv, plainto_tsquery('simple', %s)) DESC) AS rnk
-            FROM product_embeddings
-            WHERE ({where}) AND tsv @@ plainto_tsquery('simple', %s)
-            LIMIT 40
-        ),
-        fused AS (
-            SELECT coalesce(vec.product_key, lex.product_key) AS product_key,
-                   coalesce(1.0 / (60 + vec.rnk), 0.0) + coalesce(1.0 / (60 + lex.rnk), 0.0) AS rrf_score
-            FROM vec FULL OUTER JOIN lex ON vec.product_key = lex.product_key
-            ORDER BY rrf_score DESC
-            LIMIT %s
-        )
-        SELECT p.product_key, p.markets, p.category_l1, p.category_l2,
-               p.price_usd, p.avg_rating, p.n_reviews, left(p.doc_text, 420) AS doc_text,
-               round(f.rrf_score::numeric, 5) AS score
-        FROM fused f
-        JOIN product_embeddings p ON p.product_key = f.product_key
-        ORDER BY f.rrf_score DESC;
-        """
-        params = [qvec, *filter_params, qvec, q_clean, *filter_params, q_clean, safe_limit]
-        with self._connect() as conn:
-            rows = conn.execute(sql, params).fetchall()
+            WHERE ({where}) AND tsv @@ websearch_to_tsquery('simple', %s)
+            ORDER BY score DESC, coalesce(n_reviews, 0) DESC
+            LIMIT %s;
+            """
+            with self._connect() as conn:
+                rows = conn.execute(sql_lex, [or_query, *filter_params, or_query, safe_limit]).fetchall()
+                if not rows:
+                    # Cross-lingual filter fallback so strict price/rating/market queries still return top candidates.
+                    sql_filter = f"""
+                    SELECT product_key, markets, category_l1, category_l2,
+                           price_usd, avg_rating, n_reviews, left(doc_text, 420) AS doc_text,
+                           0.0 AS score
+                    FROM product_embeddings
+                    WHERE {where}
+                    ORDER BY coalesce(avg_rating, 0) DESC, coalesce(n_reviews, 0) DESC
+                    LIMIT %s;
+                    """
+                    rows = conn.execute(sql_filter, [*filter_params, safe_limit]).fetchall()
+            source = "pgvector.product_embeddings (Lexical fallback)"
+
         for r in rows:
             if r.get("score") is not None:
                 r["score"] = float(r["score"])
         return {
-            "source": "pgvector.product_embeddings (Hybrid RRF)",
+            "source": source,
             "query": q_clean,
             "filters": {"max_price_usd": max_price_usd, "min_rating": min_rating, "market": market},
             "returned": len(rows),

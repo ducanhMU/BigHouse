@@ -29,7 +29,7 @@ from chat.cache import MetadataCache
 from chat.config import Settings
 from chat.connectors.gold_data import validate_gold_sql
 from chat.connectors.ops_logs import redact_secrets
-from chat.connectors.pg_rag import vector_literal
+from chat.connectors.pg_rag import PgVectorRAGClient, vector_literal
 
 
 def _make_settings(*, rbac: bool = False, configured: bool = True) -> Settings:
@@ -299,6 +299,50 @@ class ServingUnitTests(unittest.TestCase):
             )
 
         asyncio.run(run())
+
+    def test_pg_rag_lexical_fallback_on_embed_error(self):
+        class FakeCursor:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def fetchall(self):
+                return self._rows
+
+        class FakeConn:
+            def __init__(self):
+                self.queries = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, sql, params=None):
+                self.queries.append((sql, params))
+                return FakeCursor(
+                    [
+                        {
+                            "product_key": "amazon:TEST1",
+                            "markets": "US",
+                            "category_l1": "electronics",
+                            "category_l2": "audio",
+                            "price_usd": 19.5,
+                            "avg_rating": 4.6,
+                            "n_reviews": 120,
+                            "doc_text": "Wireless headphones",
+                            "score": 0.5,
+                        }
+                    ]
+                )
+
+        rag = PgVectorRAGClient(_make_settings())
+        with patch.object(rag, "_embed_query_sync", side_effect=RuntimeError("429 quota")), patch.object(
+            rag, "_connect", return_value=FakeConn()
+        ):
+            res = rag._search_products_sync("headphones", max_price_usd=25.0, min_rating=4.0, market="US", limit=5)
+        self.assertEqual(res["returned"], 1)
+        self.assertIn("Lexical fallback", res["source"])
 
 
 if __name__ == "__main__":
