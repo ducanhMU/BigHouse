@@ -21,6 +21,7 @@ from chat.app import (
     _generate_with_retry_and_fallback,
     _resolve_mode,
     _retry_delay_seconds,
+    _run_tool,
     allowed_modes_for_user,
     app,
     auto_domains_for_user,
@@ -343,6 +344,20 @@ class ServingUnitTests(unittest.TestCase):
             res = rag._search_products_sync("headphones", max_price_usd=25.0, min_rating=4.0, market="US", limit=5)
         self.assertEqual(res["returned"], 1)
         self.assertIn("Lexical fallback", res["source"])
+
+    def test_run_tool_treats_none_error_as_ok(self):
+        async def ok_handler(_args):
+            return {"chart_id": 51, "error": None, "data": [1]}
+
+        async def bad_handler(_args):
+            return {"error": "boom"}
+
+        res_ok, ok1 = asyncio.run(_run_tool("superset_get_chart_data", {}, {"superset_get_chart_data": ok_handler}))
+        res_bad, ok2 = asyncio.run(_run_tool("superset_get_chart_data", {}, {"superset_get_chart_data": bad_handler}))
+        self.assertTrue(ok1)
+        self.assertFalse(ok2)
+        self.assertEqual(res_ok["chart_id"], 51)
+        self.assertEqual(res_bad["error"], "boom")
 
 
 if __name__ == "__main__":

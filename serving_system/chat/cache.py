@@ -66,7 +66,7 @@ class MetadataCache:
 
         CACHE_EVENTS.labels(key_prefix=prefix, result="miss").inc()
         value = await loader()
-        if "error" in value:
+        if value.get("error"):
             return value
         encoded = json.dumps(value, ensure_ascii=False, default=str)
         self._memory[key] = (monotonic() + ttl_seconds, encoded)

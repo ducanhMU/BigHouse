@@ -68,31 +68,39 @@ class OpenMetadataClient:
 
     async def list_tables(self, schema_filter: str | None = None, limit: int = 40) -> dict[str, Any]:
         safe_limit = max(1, min(int(limit), 100))
-        resp = await self._client.get(
-            "/api/v1/tables",
-            params={"limit": 100, "fields": "tags,owners"},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        raw_tables = payload.get("data", [])
         filt = (schema_filter or "").strip().lower()
         items: list[dict[str, Any]] = []
-        for t in raw_tables:
-            fqn = str(t.get("fullyQualifiedName", ""))
-            if filt and filt not in fqn.lower():
-                continue
-            items.append(
-                {
-                    "fully_qualified_name": fqn,
-                    "name": t.get("name"),
-                    "description": (t.get("description") or "")[:240],
-                    "tags": self._format_tags(t.get("tags")),
-                }
-            )
-            if len(items) >= safe_limit:
+        after: str | None = None
+        total_in_catalog = 0
+        for _page in range(4):
+            params: dict[str, Any] = {"limit": 100, "fields": "tags,owners"}
+            if after:
+                params["after"] = after
+            resp = await self._client.get("/api/v1/tables", params=params)
+            resp.raise_for_status()
+            payload = resp.json()
+            raw_tables = payload.get("data", [])
+            paging = payload.get("paging") or {}
+            total_in_catalog = paging.get("total", total_in_catalog or len(raw_tables))
+            for t in raw_tables:
+                fqn = str(t.get("fullyQualifiedName", ""))
+                if filt and filt not in fqn.lower():
+                    continue
+                items.append(
+                    {
+                        "fully_qualified_name": fqn,
+                        "name": t.get("name"),
+                        "description": (t.get("description") or "")[:240],
+                        "tags": self._format_tags(t.get("tags")),
+                    }
+                )
+                if len(items) >= safe_limit:
+                    break
+            after = paging.get("after")
+            if len(items) >= safe_limit or not after:
                 break
         return {
-            "total_in_catalog": payload.get("paging", {}).get("total", len(raw_tables)),
+            "total_in_catalog": total_in_catalog,
             "returned": len(items),
             "schema_filter": schema_filter or None,
             "tables": items,

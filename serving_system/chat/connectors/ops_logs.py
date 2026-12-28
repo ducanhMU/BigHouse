@@ -296,7 +296,8 @@ class AirflowClient:
         params: dict[str, Any] = {"order_by": "-run_after", "limit": safe_limit}
         if state and state.strip():
             params["state"] = state.strip().lower()
-        payload = await self._get(f"/api/v2/dags/{clean_dag}/dagRuns", params=params)
+        encoded_dag = quote(clean_dag, safe="")
+        payload = await self._get(f"/api/v2/dags/{encoded_dag}/dagRuns", params=params)
         runs = [
             {
                 "dag_id": r.get("dag_id"),

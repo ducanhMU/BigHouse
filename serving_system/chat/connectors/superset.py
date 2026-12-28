@@ -100,13 +100,15 @@ class SupersetClient:
             return {"error": f"Chart {cid} không trả về dữ liệu."}
         first = results[0]
         rows = (first.get("data") or [])[:safe_rows]
-        return {
+        payload: dict[str, Any] = {
             "chart_id": cid,
             "status": first.get("status"),
-            "error": first.get("error"),
             "rowcount_total": first.get("rowcount"),
             "returned": len(rows),
             "query": str(first.get("query") or "")[:600],
             "columns": first.get("colnames") or [],
             "data": rows,
         }
+        if first.get("error"):
+            payload["error"] = first.get("error")
+        return payload

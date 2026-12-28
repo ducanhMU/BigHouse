@@ -850,7 +850,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="BigHouse Chat", lifespan=lifespan)
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["localhost", "127.0.0.1", "serving-chat", "app", "testserver"],
+    allowed_hosts=["localhost", "127.0.0.1", "serving-chat", "app", "testserver", "*.ts.net"],
 )
 
 
@@ -1050,7 +1050,7 @@ async def _run_tool(name: str, args: dict[str, Any], handlers: dict[str, ToolHan
     started = perf_counter()
     try:
         result = await handler(args)
-        ok = "error" not in result
+        ok = not bool(result.get("error"))
         TOOL_DURATION.labels(tool=name).observe(perf_counter() - started)
         TOOL_CALLS.labels(tool=name, status="ok" if ok else "error").inc()
         return result, ok
