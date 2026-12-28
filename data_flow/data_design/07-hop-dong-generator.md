@@ -1,5 +1,7 @@
 # 07 — Hợp đồng cho người viết generator
 
+> Generator đã viết theo hợp đồng này: [data_flow/sources/generator/](../sources/generator/README.md). Sửa generator thì vẫn phải giữ đúng trang này.
+
 Generator phải gửi đúng những gì ở trang này; phần ingestion và silver dựa vào đó. Hành vi (mô hình phiên, tỷ lệ, mùa vụ, kịch bản lỗi) ở [02](02-luong-streaming.md). Muốn đổi trường: sửa schema + mẫu qua PR, báo duc_anh.
 
 ## 1. Generator ghi ra những gì
@@ -9,7 +11,7 @@ Generator phải gửi đúng những gì ở trang này; phần ingestion và s
 | Kafka `web.ga4.events` | cả 3 | [web.ga4.events.v1.json](schemas/web.ga4.events.v1.json) | [phiên mua hàng VN đủ 11 loại sự kiện](mau/web.ga4.events.jsonl) · [replay BR, UK](mau/web.ga4.events.replay.jsonl) |
 | Kafka `shop.oms.order_status` | live | [shop.oms.order_status.v1.json](schemas/shop.oms.order_status.v1.json) | [4 vòng đời đơn](mau/shop.oms.order_status.jsonl) |
 | PostgreSQL `src-shop-db`, schema `shop` | live | [shop.sql](schemas/shop.sql) (6 bảng) | |
-| `landing/support/tickets/dt=YYYY-MM-DD/tickets-<HHMM>.jsonl` | live | [support.tickets.v1.json](schemas/support.tickets.v1.json) | [3 ticket](mau/support.tickets.jsonl) |
+| `landing/support/tickets/dt=YYYY-MM-DD/tickets-<HHMMSS>-<phiên chạy>.jsonl` | live | [support.tickets.v1.json](schemas/support.tickets.v1.json) | [3 ticket](mau/support.tickets.jsonl) |
 | `landing/generator/manifest/dt=YYYY-MM-DD/run-<run_id>.json` | cả 3 | [generator.manifest.v1.json](schemas/generator.manifest.v1.json) | [1 manifest](mau/generator.manifest.json) |
 
 Message bị chèn lỗi trông thế nào: [kich_ban_loi.jsonl](mau/kich_ban_loi.jsonl), mỗi dòng một kịch bản. Hai trường `_kich_ban`, `_giai_thich` chỉ để đọc, **không gửi vào Kafka**. S-BOT không có mẫu vì là cả phiên (hơn 200 sự kiện trong vài giây).
@@ -53,7 +55,7 @@ python3 data_flow/sources/generator/kiem_message.py ga4 data_flow/data_design/ma
 <generator in ra stdout> | python3 data_flow/sources/generator/kiem_message.py ga4 -      # ga4 | status | ticket | manifest
 ```
 
-Tắt hết kịch bản lỗi thì phải **0 SAI**; đó là điều kiện để bật gửi thật. Bật kịch bản lỗi thì S-NOID và S-BADNAME báo SAI là đúng. Nên cho generator một cờ `--stdout` để kiểm mà không cần Kafka.
+Tắt hết kịch bản lỗi thì phải **0 SAI**; đó là điều kiện để bật gửi thật. Bật kịch bản lỗi thì S-NOID và S-BADNAME báo SAI là đúng. Generator có cờ `--ra-thu-muc <dir>` để ghi ra thư mục và kiểm mà không cần Kafka (xem [generator/README.md](../sources/generator/README.md)).
 
 ## 4. Kết nối
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Luồng DB điều khiển bằng OpenMetadata (QĐ-003): bảng nguồn gắn tag Ingest.Daily → NiFi → bronze.
+"""Luồng DB điều khiển bằng OpenMetadata (QĐ-003): bảng nguồn gắn tag Ingest.Daily / Ingest.Hourly → NiFi → bronze.
 
 Trên server, root, trong /opt/lakehouse (làm trước: tao_bot.py, dang_ky_nguon.py — xem docs/huong-dan/nap-bronze.md):
     python3 data_flow/ingestion/nifi_flows/om_db.py             # dựng luồng (nếu chưa có) + nạp ngay 1 lần
@@ -10,7 +10,9 @@ Luồng không ghi cứng bảng nào. Thêm bảng: gắn tag + custom property
   increment_column  cột mốc, bắt buộc khi INCREMENTAL              fetch_filter điều kiện WHERE thêm (tuỳ chọn)
   target_table      tên bảng bronze (bỏ trống = <service>__<bảng>)
 
-Lịch: 03:30 UTC = 10:30 giờ VN (máy chủ tắt 23:00–8:30, và sau lượt OM quét nguồn 02:30 UTC).
+Lịch: Ingest.Daily 03:30 UTC = 10:30 giờ VN (máy chủ tắt 23:00–8:30, và sau lượt OM quét nguồn 02:30 UTC);
+Ingest.Hourly phút 05 mỗi giờ (shop INCREMENTAL, kịp DAG ecom__silver__shop phút 10). Hourly không dùng bản chụp
+cấu hình khi OM không trả lời (bản chụp gồm cả bảng Daily FULL), lượt sau thử lại.
 FULL: ghi lô mới rồi mới xoá lô cũ, người đọc không thấy bảng rỗng. INCREMENTAL: nối thêm (mốc cũ, mốc mới], mốc chỉ
 đổi khi ghi xong; dòng có cột mốc NULL không được nạp.
 """
@@ -27,7 +29,11 @@ from om_api import Om, q  # noqa: E402
 PG_NAME = "bronze__db_openmetadata"
 KET_NOI = ["src-olist-db", "src-shop-db"]      # DB nguồn trong PostgreSQL, đọc bằng user nifi_src. Thêm nguồn: thêm tên, chạy --tao-lai
 LICH = "0 30 3 * * ?"
-TRUY_VAN = "/search/query?q=" + q('tags.tagFQN:"Ingest.Daily"') + "&index=table_search_index&size=1000"
+LICH_GIO = "0 5 * * * ?"
+def truy_van(tag):
+    return "/search/query?q=" + q(f'tags.tagFQN:"{tag}"') + "&index=table_search_index&size=1000"
+TRUY_VAN = truy_van("Ingest.Daily")
+TRUY_VAN_GIO = truy_van("Ingest.Hourly")
 
 # 1 phản hồi của OM (hoặc bản chụp cấu hình) -> mỗi bảng 1 FlowFile mang sẵn câu SQL, schema, câu tạo bảng.
 GROOVY_KE_HOACH = r"""import groovy.json.JsonOutput
@@ -113,7 +119,8 @@ session.transfer(session.putAttribute(ff, 'sql_dk', dk), REL_SUCCESS)"""
 
 
 def dung(f):
-    f.tao_pg(600, 500, "Tag Ingest.Daily trên OpenMetadata → bronze. Dựng bằng data_flow/ingestion/nifi_flows/om_db.py")
+    f.tao_pg(600, 500, "Tag Ingest.Daily / Ingest.Hourly trên OpenMetadata → bronze. "
+                       "Dựng bằng data_flow/ingestion/nifi_flows/om_db.py")
     f.dich_vu_chung()
     pool = {}
     for db in KET_NOI:
@@ -139,6 +146,12 @@ def dung(f):
         "HTTP Method": "GET", "HTTP URL": "http://openmetadata:8585/api/v1" + TRUY_VAN},
         dong={"Authorization": "Bearer ${OPENMETADATA_NIFI_BOT_TOKEN}"}, auto=("Original",),
         retry=("Failure", "Retry"), x=0, y=260)
+    kich_gio = f.proc("GenerateFlowFile", "Kích hoạt hằng giờ", cron=LICH_GIO, x=-480, y=0,
+                      ghi_chu="Phút 05 mỗi giờ: bảng tag Ingest.Hourly")
+    hoi_gio = f.proc("InvokeHTTP", "Hỏi OpenMetadata: bảng nào có tag Ingest.Hourly", {
+        "HTTP Method": "GET", "HTTP URL": "http://openmetadata:8585/api/v1" + TRUY_VAN_GIO},
+        dong={"Authorization": "Bearer ${OPENMETADATA_NIFI_BOT_TOKEN}"},
+        auto=("Original", "Failure", "No Retry", "Retry"), retry=("Retry",), x=-480, y=260)
     chup = f.proc(sql_rec, "OM không trả lời: dùng bản chụp cấu hình", {
         "Database Connection Pooling Service": f.db_nifi, "Record Writer": json_td,
         "SQL Query": "SELECT config::text AS config FROM ingest_config_snapshot "
@@ -183,6 +196,8 @@ def dung(f):
 
     f.noi(kich, hoi, "success")
     f.noi(hoi, ke, "Response")
+    f.noi(kich_gio, hoi_gio, "success")
+    f.noi(hoi_gio, ke, "Response")
     f.noi(hoi, chup, "Failure", "Retry", "No Retry")
     f.noi(chup, ke, "success")
     f.noi(ke, luu, "success")
@@ -211,12 +226,12 @@ def dung(f):
     f.bat_dich_vu()
 
 
-def bang_co_tag():
+def bang_co_tag(truy=TRUY_VAN):
     """Hỏi OM bằng chính token của NiFi, giống hệt luồng sẽ hỏi."""
     tok = E.get("OPENMETADATA_NIFI_BOT_TOKEN") or sys.exit(
         "Thiếu OPENMETADATA_NIFI_BOT_TOKEN — chạy: python3 infra/openmetadata/tao_bot.py && docker compose up -d nifi")
     out = []
-    for h in Om(tok).goi("GET", TRUY_VAN)["hits"]["hits"]:
+    for h in Om(tok).goi("GET", truy)["hits"]["hits"]:
         s, p = h["_source"], h["_source"].get("extension") or {}
         out.append(dict(khoa=f"{p.get('nifi_connection') or s['service']['name']}.{s['databaseSchema']['name']}.{s['name']}",
                         db=p.get("nifi_connection"), schema=s["databaseSchema"]["name"], bang=s["name"],
@@ -230,12 +245,15 @@ def main():
     ap.add_argument("--cho", type=int, default=1800, help="giây tối đa chờ")
     a = ap.parse_args()
 
-    print("1. Bảng có tag Ingest.Daily trên OpenMetadata")
-    bang = bang_co_tag()
+    print("1. Bảng có tag Ingest.Daily / Ingest.Hourly trên OpenMetadata")
+    ngay, gio = bang_co_tag(TRUY_VAN), bang_co_tag(TRUY_VAN_GIO)
+    bang = ngay + gio
     if not bang:
         sys.exit("Không có bảng nào. Chạy: python3 data_flow/ingestion/openmetadata/dang_ky_nguon.py")
-    for b in bang:
-        print(f"  {b['khoa']:60} {b['mode']}")
+    for b in ngay:
+        print(f"  {b['khoa']:60} {b['mode']:12} Daily")
+    for b in gio:
+        print(f"  {b['khoa']:60} {b['mode']:12} Hourly")
 
     print("2. Luồng NiFi")
     f = Flow(PG_NAME)
@@ -247,17 +265,19 @@ def main():
         dung(f)
     if f.loi():
         f.bao_loi()
-    f.chay(tru={"Kích hoạt hằng ngày"})
+    f.chay(tru={"Kích hoạt hằng ngày", "Kích hoạt hằng giờ"})
 
     print(f"3. Nạp 1 lượt (chờ tối đa {a.cho} s; Ctrl+C chỉ dừng theo dõi)")
     cuoi = int((psql("SELECT coalesce(max(id), 0) FROM ingest_log") or ["0"])[0])
-    k = f.cac_proc()["Kích hoạt hằng ngày"]
-    if k["state"] == "RUNNING":
-        f.nf.run_proc(k, "STOPPED")
-        time.sleep(2)
-    f.nf.run_once(k)
-    time.sleep(3)
-    f.nf.run_proc(k)        # bật lại lịch hằng ngày
+    for ten, co in (("Kích hoạt hằng ngày", ngay), ("Kích hoạt hằng giờ", gio)):
+        k = f.cac_proc()[ten]
+        if k["state"] == "RUNNING":
+            f.nf.run_proc(k, "STOPPED")
+            time.sleep(2)
+        if co:
+            f.nf.run_once(k)
+            time.sleep(3)
+        f.nf.run_proc(k)    # bật lại lịch
     con, hong, t0 = {b["khoa"]: b for b in bang}, 0, time.time()
     while con and time.time() - t0 < a.cho:
         time.sleep(5)
@@ -287,7 +307,7 @@ def main():
         for m in f.bulletins():
             print("   -", m)
         sys.exit("Còn bảng chưa nạp đúng, xem ở trên.")
-    print("XONG. Từ nay luồng tự chạy 10:30 giờ VN hằng ngày.")
+    print("XONG. Từ nay luồng tự chạy: Ingest.Daily 10:30 giờ VN, Ingest.Hourly phút 05 mỗi giờ.")
 
 
 if __name__ == "__main__":

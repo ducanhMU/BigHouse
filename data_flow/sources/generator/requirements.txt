@@ -1,0 +1,8 @@
+# Đã thử 23/12/2026 trên python:3.12.16-slim-trixie
+confluent-kafka==2.16.2
+psycopg[binary]==3.3.10
+boto3==1.45.7
+trino==0.341.0
+Faker==40.83.0
+PyYAML==6.0.5
+jsonschema==4.26.0          # chỉ để chạy kiem_message.py trong container

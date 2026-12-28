@@ -8,7 +8,7 @@ export COMPOSE_PROFILES := $(p)
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help env volumes build up down restart ps logs test clean urls
+.PHONY: help env volumes build up down restart ps logs test clean urls superset-dashboards
 
 # Volume dữ liệu chính: khai `external` trong compose => `docker compose down -v` KHÔNG xoá được.
 # Chỉ `make clean` (gõ xác nhận) mới xoá.
@@ -55,6 +55,11 @@ logs: ## Xem log: make logs s=trino
 
 test: ## Kiểm hệ thống thông suốt (11 bài kiểm)
 	@python3 infra/scripts/kiem-tra/kiem_tra.py
+
+superset-dashboards: ## Dựng/cập nhật 8 dashboard Superset trên gold rồi kiểm mọi chart
+	@set -a; . ./.env; set +a; for f in tao_dashboard kiem_chart; do \
+	  docker compose exec -T -e SUPERSET_ADMIN_USER -e SUPERSET_ADMIN_PASSWORD superset python - \
+	    < infra/superset/dashboards/$$f.py || exit 1; done
 
 urls: ## Địa chỉ các giao diện (qua ssh tunnel)
 	@sed -n '/^| Cổng/,/^$$/p' infra/README.md

@@ -276,7 +276,7 @@ def fx_by_date(dates, date_col):
             fx = spark.table(name).where(F.col("currency") == CUR).select("rate_date", "rate_to_usd")
             d = dates.select(F.col(date_col).alias("__d")).where("__d IS NOT NULL").distinct()
             return (d.join(F.broadcast(fx), F.col("rate_date") <= F.col("__d"))
-                    .groupBy("__d").agg(F.max_by("rate_to_usd", "rate_date").cast("decimal(18,8)").alias("fx_rate_to_usd"))
+                    .groupBy("__d").agg(F.max_by("rate_to_usd", "rate_date").cast("decimal(18,12)").alias("fx_rate_to_usd"))
                     .withColumnRenamed("__d", date_col))
     return None
 
@@ -284,7 +284,7 @@ def fx_by_date(dates, date_col):
 def with_fx(df, fx, date_col):
     """Gắn fx_rate_to_usd theo ngày; fx = kết quả fx_by_date (None = chưa có bảng tỷ giá)."""
     if fx is None:
-        return df.withColumn("fx_rate_to_usd", F.lit(None).cast("decimal(18,8)"))
+        return df.withColumn("fx_rate_to_usd", F.lit(None).cast("decimal(18,12)"))
     return df.join(F.broadcast(fx), date_col, "left")
 
 

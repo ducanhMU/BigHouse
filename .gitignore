@@ -21,3 +21,6 @@ dbt_packages/
 .vscode/
 secrets/
 .env.*.local
+
+# dbt tự sinh khi chạy
+data_flow/lakehouse/dbt/.user.yml

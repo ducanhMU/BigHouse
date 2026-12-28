@@ -12,6 +12,7 @@ add openmetadata "$TRINO_OPENMETADATA_PASSWORD"
 add monitor      "$TRINO_MONITOR_PASSWORD"
 add serving_ops  "$TRINO_SERVING_OPS_PASSWORD"
 add serving_user "$TRINO_SERVING_USER_PASSWORD"
+add generator    "$TRINO_GENERATOR_PASSWORD"
 if [ -f /secrets/trino-users.txt ]; then
   grep -v '^\s*#' /secrets/trino-users.txt | grep ':' | while IFS=: read -r u p; do add "$u" "$p"; done
 fi

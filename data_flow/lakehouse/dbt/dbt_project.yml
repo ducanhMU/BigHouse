@@ -14,6 +14,20 @@ models:
       +schema: gold
     ops:
       +schema: gold
+    funnel:
+      +schema: gold
+    journey:
+      +schema: gold
+    cx:
+      +schema: gold
+    search:
+      +schema: gold
+    ml:
+      +schema: gold
+    dq:
+      +schema: gold
+    reco:
+      +schema: gold
 
 seeds:
   lakehouse:

@@ -1,0 +1,47 @@
+# Cấu hình generator (data_design/02 §2.1). Đổi tham số ở đây, không sửa code.
+seed: 42
+markets:
+  VN:
+    payment_mix: {cod: .45, e_wallet: .30, bank_transfer: .15, credit_card: .10}
+    device_mix:  {mobile_app: .60, mobile_web: .30, desktop: .10}
+    peaks: [{date: "11-11", x: 4}, {date: "12-12", x: 3.5}, {lunar: tet, x: 0.4}]
+    conversion_rate: 0.018
+  US:
+    payment_mix: {credit_card: .55, paypal: .25, debit_card: .20}
+    device_mix:  {mobile_web: .45, desktop: .35, mobile_app: .20}
+    peaks: [{event: black_friday, x: 5}, {event: cyber_monday, x: 4}]
+    conversion_rate: 0.025
+  BR:
+    window: [2017-11-01, 2017-11-30]
+    conversion_rate: 0.022
+    payment_mix: {credit_card: .74, boleto: .19, voucher: .05, debit_card: .02}   # chỉ dùng khi đơn thiếu payment
+  UK:
+    window: [2010-11-01, 2010-11-30]
+    conversion_rate: 0.03
+
+replay:
+  toc_do: 0                  # giây mô phỏng / giây thật; 0 = nhanh nhất (vẫn giới hạn max_events_per_sec)
+  max_events_per_sec: 2000
+
+live:
+  orders_per_minute: {VN: 6, US: 4}      # trung bình cả ngày, trước hệ số giờ và peaks
+  scale: 1                               # nhân số phiên (máy yếu thì giảm)
+  max_events_per_sec: 1000               # cao điểm (Black Friday × giờ tối) khoảng 400–500/s
+  catalog_size: 6000                     # số sản phẩm Amazon đưa vào shop.products
+  lifecycle_scale: 6                     # vòng đời chạy nhanh gấp N lần (6: giao hàng 4–28 giờ thay vì 1–7 ngày)
+  lifecycle_hours: {paid: [0, 2], shipped: [12, 72], delivered: [24, 168], returned: [24, 240]}
+  p_cancel: 0.04
+  p_return: {VN: 0.03, US: 0.08}
+  p_review: 0.35
+  ticket_flush_minutes: 15
+
+scenarios:            # tỷ lệ chèn lỗi, xem data_design/02 §5
+  S-DUP: 0.01
+  S-LATE: 0.005
+  S-FUTURE: 0.001
+  S-BADNAME: 0.001
+  S-NOID: 0.0005
+  S-UNKPROD: 0.002
+  S-BOT: 0.002
+  S-DRIFT: {from: "2027-01-05"}
+  S-ORPHAN: 0.001
