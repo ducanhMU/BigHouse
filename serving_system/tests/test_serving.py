@@ -6,6 +6,7 @@ import asyncio
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -13,10 +14,13 @@ if str(ROOT) not in sys.path:
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from google.genai import errors
 
 from chat.app import (
     ToolRegistry,
+    _generate_with_retry_and_fallback,
     _resolve_mode,
+    _retry_delay_seconds,
     allowed_modes_for_user,
     app,
     auto_domains_for_user,
@@ -241,6 +245,60 @@ class ServingUnitTests(unittest.TestCase):
         self.assertTrue(modes["chat_only"])
         self.assertFalse(modes["catalog"])
         self.assertFalse(modes["ops"])
+
+    def test_retry_delay_parsing_and_fallback(self):
+        self.assertAlmostEqual(_retry_delay_seconds(RuntimeError("Please retry in 4.5s"), 2.0), 5.0, places=2)
+        self.assertEqual(_retry_delay_seconds(RuntimeError("Please retry in 45s"), 2.0), 12.0)
+
+        class FakeResp:
+            def __init__(self, text):
+                self.text = text
+                self.function_calls = []
+                self.candidates = []
+
+        class FakeModels:
+            def __init__(self, outcomes):
+                self.outcomes = outcomes
+                self.calls = []
+
+            async def generate_content(self, model, contents, config):
+                self.calls.append(model)
+                res = self.outcomes.pop(0)
+                if isinstance(res, Exception):
+                    raise res
+                return res
+
+        class FakeGemini:
+            def __init__(self, outcomes):
+                self.models = FakeModels(outcomes)
+
+        err429 = errors.APIError(429, {"error": {"message": "Please retry in 2s"}}, None)
+        models_map = {"gemini-3.5-flash-lite": "A", "gemini-3.1-flash-lite": "B"}
+
+        async def noop_sleep(_d):
+            return None
+
+        async def run():
+            # Case 1: 429 once -> recovers on same primary model
+            g1 = FakeGemini([err429, FakeResp("ok primary")])
+            with patch("chat.app.asyncio.sleep", side_effect=noop_sleep):
+                resp1, m1 = await _generate_with_retry_and_fallback(g1, "gemini-3.5-flash-lite", models_map, [], None)
+            self.assertEqual(resp1.text, "ok primary")
+            self.assertEqual(m1, "gemini-3.5-flash-lite")
+            self.assertEqual(g1.models.calls, ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite"])
+
+            # Case 2: primary 429 three times -> falls back to alternate model
+            g2 = FakeGemini([err429, err429, err429, FakeResp("ok alt")])
+            with patch("chat.app.asyncio.sleep", side_effect=noop_sleep):
+                resp2, m2 = await _generate_with_retry_and_fallback(g2, "gemini-3.5-flash-lite", models_map, [], None)
+            self.assertEqual(resp2.text, "ok alt")
+            self.assertEqual(m2, "gemini-3.1-flash-lite")
+            self.assertEqual(
+                g2.models.calls,
+                ["gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+            )
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

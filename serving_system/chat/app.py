@@ -8,6 +8,8 @@ from contextlib import aclosing, asynccontextmanager
 import json
 import logging
 from pathlib import Path
+import random
+import re
 from time import perf_counter
 from typing import Any, Literal, TypedDict
 
@@ -969,6 +971,16 @@ def _alternate_model(model: str, models: dict[str, str]) -> str | None:
     return None
 
 
+def _retry_delay_seconds(exc: Exception, default_delay: float) -> float:
+    """Parse API retryDelay when available (clamped) or return jittered backoff."""
+    msg = str(exc)
+    match = re.search(r"retry in (\d+(?:\.\d+)?)s|retryDelay['\"]?\s*[:=]\s*['\"]?(\d+)s", msg, re.I)
+    if match:
+        raw = float(match.group(1) or match.group(2))
+        return min(12.0, max(1.0, raw + 0.5))
+    return default_delay + random.uniform(0.15, 0.65)
+
+
 async def _generate_with_retry_and_fallback(
     gemini: Any,
     model: str,
@@ -976,17 +988,19 @@ async def _generate_with_retry_and_fallback(
     contents: list[types.Content],
     config: types.GenerateContentConfig,
 ) -> tuple[Any, str]:
-    """Retry once on transient Gemini 429/5xx or empty response, then fall back to alternate model."""
-    attempts: list[tuple[str, float]] = [(model, 0.0), (model, 1.5)]
+    """Retry on transient Gemini 429/5xx or empty response with backoff, then fall back."""
+    schedule: list[tuple[str, float]] = [(model, 2.5), (model, 5.0)]
     alt = _alternate_model(model, models)
     if alt:
-        attempts.append((alt, 0.5))
+        schedule.append((alt, 1.0))
 
     last_exc: Exception | None = None
     last_resp: Any = None
-    for idx, (cand_model, delay) in enumerate(attempts):
-        if delay > 0:
-            await asyncio.sleep(delay)
+    cand_model = model
+    delay_next = 0.0
+    for idx in range(len(schedule) + 1):
+        if delay_next > 0:
+            await asyncio.sleep(delay_next)
         try:
             resp = await gemini.models.generate_content(
                 model=cand_model,
@@ -994,18 +1008,29 @@ async def _generate_with_retry_and_fallback(
                 config=config,
             )
             last_resp = resp
-            if _response_has_content(resp) or idx == len(attempts) - 1:
+            if _response_has_content(resp) or idx == len(schedule):
                 if cand_model != model:
                     log_event("gemini_fallback", primary=model, fallback=cand_model)
                 return resp, cand_model
             log_event("gemini_empty_retry", model=cand_model, attempt=idx + 1)
+            cand_model, delay_next = schedule[idx]
         except errors.APIError as exc:
             last_exc = exc
-            if exc.code not in RETRYABLE_GEMINI_CODES or idx == len(attempts) - 1:
+            if exc.code not in RETRYABLE_GEMINI_CODES or idx == len(schedule):
                 raise
-            log_event("gemini_retry", model=cand_model, code=exc.code, attempt=idx + 1)
+            next_model, base_delay = schedule[idx]
+            delay_next = _retry_delay_seconds(exc, base_delay)
+            log_event(
+                "gemini_retry",
+                model=cand_model,
+                next_model=next_model,
+                code=exc.code,
+                attempt=idx + 1,
+                delay_s=round(delay_next, 2),
+            )
+            cand_model = next_model
     if last_resp is not None:
-        return last_resp, model
+        return last_resp, cand_model
     assert last_exc is not None
     raise last_exc
 
@@ -1126,7 +1151,7 @@ async def generate_reply(
         async with asyncio.timeout(75):
             if not decls:
                 alt = _alternate_model(model, request.app.state.models)
-                stream_models = [model] + ([alt] if alt else [])
+                stream_models = [model, model] + ([alt] if alt else [])
                 for s_idx, cand_model in enumerate(stream_models):
                     used_model = cand_model
                     try:
@@ -1155,8 +1180,9 @@ async def generate_reply(
                             continue
                     except errors.APIError as exc:
                         if "ttft_ms" not in metrics and exc.code in RETRYABLE_GEMINI_CODES and s_idx < len(stream_models) - 1:
-                            log_event("gemini_stream_retry", model=cand_model, code=exc.code)
-                            await asyncio.sleep(1.5)
+                            delay_s = _retry_delay_seconds(exc, 2.5 if s_idx == 0 else 1.0)
+                            log_event("gemini_stream_retry", model=cand_model, code=exc.code, delay_s=round(delay_s, 2))
+                            await asyncio.sleep(delay_s)
                             continue
                         raise
                 if "ttft_ms" not in metrics:
