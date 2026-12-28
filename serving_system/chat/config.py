@@ -41,32 +41,56 @@ class Settings:
     gemini_chat_model: str
     http_timeout_seconds: float
 
-    # OpenMetadata (Catalog Agent — serving-catalog-bot, read-only)
+    # Data Agent — Trino iceberg.gold (serving_user, SELECT gold)
+    trino_host: str
+    trino_port: int
+    trino_verify_ssl: bool
+    trino_gold_user: str
+    trino_gold_password: str
+
+    # Data Agent — Superset API (serving_user, Gamma)
+    superset_url: str
+    superset_user: str
+    superset_password: str
+
+    # Catalog Agent — OpenMetadata (serving-catalog-bot, read-only)
     openmetadata_url: str
     openmetadata_token: str
     lakehouse_trino_service: str
 
-    # Elasticsearch (Ops Agent — serving_ops, read-only logs-docker-*)
+    # Ops Agent — Prometheus (internal network, read-only)
+    prometheus_url: str
+
+    # Ops Agent — Elasticsearch (serving_ops, read-only logs-docker-*)
     elasticsearch_url: str
     es_user: str
     es_password: str
     es_logs_index: str
 
-    # Airflow REST API v2 (Ops Agent — serving_ops, Viewer)
+    # Ops Agent — Airflow REST API v2 (serving_ops, Viewer)
     airflow_url: str
     airflow_user: str
     airflow_password: str
 
-    # Trino catalog ops (Ops Agent — serving_ops, SELECT ops)
-    trino_host: str
-    trino_port: int
-    trino_user: str
-    trino_password: str
-    trino_verify_ssl: bool
+    # Ops Agent — Trino catalog ops (serving_ops, SELECT ops)
+    trino_ops_user: str
+    trino_ops_password: str
+
+    @property
+    def trino_gold_configured(self) -> bool:
+        return bool(self.trino_host and self.trino_gold_user and self.trino_gold_password)
+
+    @property
+    def superset_configured(self) -> bool:
+        return bool(self.superset_url and self.superset_user and self.superset_password)
 
     @property
     def openmetadata_configured(self) -> bool:
         return bool(self.openmetadata_url and self.openmetadata_token)
+
+    @property
+    def prometheus_configured(self) -> bool:
+        return bool(self.prometheus_url)
 
     @property
     def elasticsearch_configured(self) -> bool:
@@ -78,7 +102,11 @@ class Settings:
 
     @property
     def trino_ops_configured(self) -> bool:
-        return bool(self.trino_host and self.trino_user and self.trino_password)
+        return bool(self.trino_host and self.trino_ops_user and self.trino_ops_password)
+
+    @property
+    def data_enabled(self) -> bool:
+        return self.trino_gold_configured or self.superset_configured
 
     @property
     def catalog_enabled(self) -> bool:
@@ -86,17 +114,27 @@ class Settings:
 
     @property
     def ops_enabled(self) -> bool:
-        return any((self.elasticsearch_configured, self.airflow_configured, self.trino_ops_configured))
+        return any(
+            (
+                self.prometheus_configured,
+                self.elasticsearch_configured,
+                self.airflow_configured,
+                self.trino_ops_configured,
+            )
+        )
 
     @property
     def default_mode(self) -> str:
-        if self.catalog_enabled or self.ops_enabled:
+        if self.data_enabled or self.catalog_enabled or self.ops_enabled:
             return "auto"
         return "chat_only"
 
     def connector_status(self) -> dict[str, bool]:
         return {
+            "trino_gold": self.trino_gold_configured,
+            "superset": self.superset_configured,
             "openmetadata": self.openmetadata_configured,
+            "prometheus": self.prometheus_configured,
             "elasticsearch": self.elasticsearch_configured,
             "airflow": self.airflow_configured,
             "trino_ops": self.trino_ops_configured,
@@ -104,6 +142,17 @@ class Settings:
 
 
 def load_settings() -> Settings:
+    trino_gold_pass = _env("TRINO_SERVING_USER_PASSWORD")
+    trino_ops_pass = _env("TRINO_SERVING_OPS_PASSWORD")
+    trino_host = _env("TRINO_HOST")
+    if (trino_gold_pass or trino_ops_pass) and not trino_host:
+        trino_host = "trino"
+
+    superset_pass = _env("SUPERSET_SERVING_USER_PASSWORD")
+    superset_url = _env("SUPERSET_URL")
+    if superset_pass and not superset_url:
+        superset_url = "http://superset:8088"
+
     om_token = _env("OPENMETADATA_SERVING_BOT_TOKEN")
     om_url = _env("OPENMETADATA_URL") or _env("OPENMETADATA_SERVER_URL")
     if om_token and not om_url:
@@ -119,18 +168,22 @@ def load_settings() -> Settings:
     if af_pass and not af_url:
         af_url = "http://airflow-apiserver:8080"
 
-    trino_ops_pass = _env("TRINO_SERVING_OPS_PASSWORD")
-    trino_host = _env("TRINO_HOST")
-    if trino_ops_pass and not trino_host:
-        trino_host = "trino"
-
     return Settings(
         gemini_api_key=_env("GEMINI_API_KEY"),
         gemini_chat_model=_env("GEMINI_CHAT_MODEL"),
         http_timeout_seconds=_env_float("HTTP_TIMEOUT_SECONDS", 10.0),
+        trino_host=trino_host,
+        trino_port=_env_int("TRINO_PORT", 8443),
+        trino_verify_ssl=_env_bool("TRINO_VERIFY_SSL", False),
+        trino_gold_user=_env("TRINO_SERVING_USER", "serving_user"),
+        trino_gold_password=trino_gold_pass,
+        superset_url=superset_url.rstrip("/"),
+        superset_user=_env("SUPERSET_SERVING_USER", "serving_user"),
+        superset_password=superset_pass,
         openmetadata_url=om_url.rstrip("/"),
         openmetadata_token=om_token,
         lakehouse_trino_service=_env("LAKEHOUSE_TRINO_SERVICE", "lakehouse_trino"),
+        prometheus_url=_env("PROMETHEUS_URL").rstrip("/"),
         elasticsearch_url=es_url.rstrip("/"),
         es_user=_env("ES_SERVING_OPS_USER", "serving_ops"),
         es_password=es_pass,
@@ -138,9 +191,6 @@ def load_settings() -> Settings:
         airflow_url=af_url.rstrip("/"),
         airflow_user=_env("AIRFLOW_SERVING_OPS_USER", "serving_ops"),
         airflow_password=af_pass,
-        trino_host=trino_host,
-        trino_port=_env_int("TRINO_PORT", 8443),
-        trino_user=_env("TRINO_SERVING_OPS_USER", "serving_ops"),
-        trino_password=trino_ops_pass,
-        trino_verify_ssl=_env_bool("TRINO_VERIFY_SSL", False),
+        trino_ops_user=_env("TRINO_SERVING_OPS_USER", "serving_ops"),
+        trino_ops_password=trino_ops_pass,
     )

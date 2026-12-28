@@ -175,6 +175,7 @@ button.model-row:disabled { cursor: default; }
 .mode-icon { width: 32px; height: 32px; border-radius: 9px; }
 .mode-icon svg { width: 16px; height: 16px; }
 .mode-trigger-icon.purple, .mode-icon.purple { background: #f0ebff; color: #6d48d6; }
+.mode-trigger-icon.green, .mode-icon.green { background: #e8f8f0; color: #1e8f61; }
 .mode-trigger-icon.blue, .mode-icon.blue { background: #e8f1ff; color: #2b6cd4; }
 .mode-trigger-icon.peach, .mode-icon.peach { background: #fff0e8; color: #cf6339; }
 .mode-trigger-icon.slate, .mode-icon.slate { background: #eef0f5; color: #5b6273; }

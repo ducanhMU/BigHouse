@@ -385,8 +385,8 @@ class TrinoOpsClient:
     def __init__(self, settings: Settings) -> None:
         self._host = settings.trino_host
         self._port = settings.trino_port
-        self._user = settings.trino_user
-        self._password = settings.trino_password
+        self._user = settings.trino_ops_user
+        self._password = settings.trino_ops_password
         self._verify = settings.trino_verify_ssl
         self._timeout = settings.http_timeout_seconds
 

@@ -1,4 +1,4 @@
-"""Serve the BigHouse chat UI with Gemini, OpenMetadata catalog, and Ops/Logs tools."""
+"""Serve the BigHouse chat UI with Gemini and 7 read-only Lakehouse connectors."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from chat.config import Settings, load_settings
+from chat.connectors.gold_data import TrinoGoldClient
 from chat.connectors.openmetadata import OpenMetadataClient
 from chat.connectors.ops_logs import (
     AirflowClient,
@@ -28,6 +29,8 @@ from chat.connectors.ops_logs import (
     TrinoOpsClient,
     redact_secrets,
 )
+from chat.connectors.prometheus import PrometheusClient
+from chat.connectors.superset import SupersetClient
 
 DEFAULT_MODEL = "gemini-3.1-flash-lite"
 MODEL_DISPLAY_NAMES = {
@@ -37,15 +40,28 @@ MODEL_DISPLAY_NAMES = {
 STREAM_TYPE = "application/x-ndjson"
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 LOGGER = logging.getLogger(__name__)
-MAX_TOOL_ROUNDS = 5
+MAX_TOOL_ROUNDS = 6
 
-ChatMode = Literal["auto", "catalog", "ops", "chat_only"]
+ChatMode = Literal["auto", "data", "catalog", "ops", "chat_only"]
 
 TOOL_LABELS: dict[str, str] = {
+    # Data (Trino gold + Superset)
+    "gold_list_tables": "Liệt kê 37 bảng iceberg.gold",
+    "gold_describe_table": "Xem cột bảng gold (Trino)",
+    "gold_query_readonly": "Truy vấn SQL chỉ đọc trên gold",
+    "gold_get_recommendations": "Tra cứu gợi ý sản phẩm (reco__*)",
+    "gold_search_support_kb": "Tìm kho CSKH (search__support_kb)",
+    "superset_list_dashboards": "Liệt kê dashboard Superset",
+    "superset_list_charts": "Tìm biểu đồ Superset",
+    "superset_get_chart_data": "Lấy số liệu biểu đồ Superset",
+    # Catalog (OpenMetadata)
     "om_list_tables": "Liệt kê bảng OpenMetadata",
     "om_search_tables": "Tìm bảng trong OpenMetadata",
     "om_get_table_details": "Xem schema & mô tả bảng",
     "om_get_table_lineage": "Tra cứu lineage bảng",
+    # Ops (Prometheus + ES + Airflow + Trino ops)
+    "prom_cluster_health": "Kiểm tra sức khỏe cụm (Prometheus)",
+    "prom_resource_metrics": "Xem CPU/RAM container (Prometheus)",
     "es_search_airflow_task_logs": "Đọc log task Airflow (ES)",
     "es_search_container_logs": "Đọc log container (ES)",
     "es_list_log_containers": "Thống kê log container (ES)",
@@ -103,49 +119,60 @@ class ChatRequest(BaseModel):
 def _build_system_instruction(mode: ChatMode, active_connectors: dict[str, bool]) -> str:
     enabled_list = [name for name, ok in active_connectors.items() if ok]
     base = [
-        "You are BigHouse, the AI engineering assistant for the BigHouse Lakehouse platform.",
+        "You are BigHouse, the AI engineering & analytics assistant for the BigHouse Hybrid Lakehouse (GlobalMart: 4 markets BR, UK, VN, US).",
         "Always reply in the user's language (Vietnamese if the user writes Vietnamese).",
         "Formatting: use plain Unicode arrows (→) instead of LaTeX math like $\\rightarrow$.",
         "Be accurate, concise, and strictly grounded in tool outputs.",
-        "Never invent table names, column descriptions, lineage edges, DAG statuses, run IDs, timestamps, or log errors.",
+        "Never invent numbers, product names, table names, column descriptions, lineage edges, DAG statuses, run IDs, timestamps, or log errors.",
     ]
     if mode == "chat_only" or not enabled_list:
         base.append(
             "This session is in chat-only mode with no connected data or tools. "
-            "When asked about actual datasets, metadata, DAGs, or logs, explain that limitation and offer general guidance."
+            "When asked about actual datasets, metrics, metadata, DAGs, or logs, explain that limitation and offer general guidance."
         )
         return " ".join(base)
 
     base.append(f"Connected read-only sources for this mode ({mode}): {', '.join(enabled_list)}.")
-    if mode == "catalog":
+    if mode == "data":
+        base.append(
+            "You are acting as the Data Agent (Business/End-user scope). "
+            "You ONLY have read-only access to Superset API and Trino iceberg.gold (37 gold tables). "
+            "You do NOT have access to OpenMetadata catalog/lineage, Prometheus, Elasticsearch, Airflow, or Trino ops in this mode; "
+            "if the user asks about those, tell them to switch to Catalog (OM), Ops & Logs, or Auto mode."
+        )
+    elif mode == "catalog":
         base.append(
             "You are acting as the Catalog Agent (BA/DA/DS scope). "
-            "You only have read-only access to OpenMetadata. You do NOT have access to logs, Airflow, or Trino ops in this mode; "
-            "if the user asks about operational logs or DAG runs, tell them to switch to Ops & Logs or Auto mode."
+            "You ONLY have read-only access to OpenMetadata (schemas, column descriptions, tags, lineage). "
+            "You do NOT have access to business row data (Superset / Trino gold) or Ops/Logs in this mode; "
+            "if the user asks about metrics/revenue or logs/DAGs, tell them to switch to Data, Ops & Logs, or Auto mode."
         )
     elif mode == "ops":
         base.append(
             "You are acting as the Ops & Logs Agent (Admin scope). "
-            "You only have read-only access to Elasticsearch logs-docker-*, Airflow REST API v2, and Trino ops catalog (ingest_log/checkpoint). "
-            "You do NOT have access to OpenMetadata catalog/lineage in this mode; "
-            "if the user asks about table metadata or lineage, tell them to switch to Catalog or Auto mode."
+            "You ONLY have read-only access to Prometheus, Elasticsearch logs-docker-*, Airflow REST API v2, and Trino ops catalog. "
+            "You do NOT have access to business gold data or OpenMetadata catalog/lineage in this mode; "
+            "if the user asks about those, tell them to switch to Data, Catalog (OM), or Auto mode."
         )
     else:
         base.append(
-            "You have read-only access to OpenMetadata (catalog/lineage) and operational logs (Elasticsearch, Airflow API v2, Trino ops catalog)."
+            "You have read-only access to ALL 3 domains: Data (Superset + Trino iceberg.gold), Catalog (OpenMetadata), and Ops (Prometheus + Elasticsearch + Airflow API v2 + Trino ops)."
         )
 
-    base.append(
-        "Usage rules:\n"
-        "- For table schemas, columns, descriptions, tags, or lineage: always call OpenMetadata tools. "
-        "Cite full FQNs (lakehouse_trino.iceberg.<schema>.<table>).\n"
-        "- For DAG statuses or failed tasks: call Airflow tools (dag runs are sorted by run_after because manual runs can have null logical_date), "
-        "then call es_search_airflow_task_logs (optionally with only_errors=true) to inspect root-cause messages.\n"
-        "- For container errors or runtime issues: call es_list_log_containers or es_search_container_logs.\n"
-        "- For ingestion history, row counts, or failed loads: call trino_get_ingest_logs (ops.public.ingest_log) or trino_get_ingest_checkpoints.\n"
-        "- Always cite concrete evidence from tools (FQN, dag_id/task_id/run_id, @timestamp, batch_id, row_count, status).\n"
-        "- Note that you do NOT yet query row-level business tables (e.g., revenue numbers in iceberg.gold) directly; explain that if asked."
-    )
+    rules = [
+        "Usage rules:",
+        "- Prefer approved Superset charts (superset_list_charts / superset_get_chart_data) for executive KPIs when a matching chart exists (sales, delivery SLA, seller scorecard).",
+        "- For ad-hoc analytics or topics outside Superset (cx, funnel, journey, ml, reco, dq, search): call gold_list_tables, gold_describe_table (when unsure of columns), then gold_query_readonly with valid Trino SQL on iceberg.gold.* only.",
+        "- GlobalMart conventions: compare across markets using *_usd columns; use *_local for single-market currency details; filter is_valid_sale = true on sales__orders_wide for revenue; Olist products have title = NULL so never fabricate product names.",
+        "- When answering from gold_query_readonly, cite the table(s) used and include a compact SQL block so users can verify the numbers.",
+        "- For product recommendations use gold_get_recommendations; for customer-support FAQs use gold_search_support_kb.",
+        "- For table schemas, column descriptions, tags, or lineage: call OpenMetadata tools and cite full FQNs (lakehouse_trino.iceberg.<schema>.<table>).",
+        "- For cluster health or CPU/RAM: call prom_cluster_health or prom_resource_metrics.",
+        "- For DAG statuses or failed tasks: call Airflow tools (runs sorted by run_after; keep exact dag_run_id with '+00:00'), then es_search_airflow_task_logs.",
+        "- For container logs: call es_list_log_containers or es_search_container_logs.",
+        "- For ingestion history/row counts: call trino_get_ingest_logs (ops.public.ingest_log) or trino_get_ingest_checkpoints.",
+    ]
+    base.append("\n".join(rules))
     return "\n".join(base)
 
 
@@ -157,15 +184,150 @@ class ToolRegistry:
 
     def __init__(
         self,
+        gold: TrinoGoldClient | None,
+        superset: SupersetClient | None,
         om: OpenMetadataClient | None,
+        prom: PrometheusClient | None,
         es: ElasticsearchLogsClient | None,
         af: AirflowClient | None,
         trino_ops: TrinoOpsClient | None,
     ) -> None:
+        self._gold = gold
+        self._superset = superset
         self._om = om
+        self._prom = prom
         self._es = es
         self._af = af
         self._trino_ops = trino_ops
+
+    def _data_tools(self) -> list[tuple[types.FunctionDeclaration, ToolHandler]]:
+        tools: list[tuple[types.FunctionDeclaration, ToolHandler]] = []
+        if self._gold is not None:
+            gold = self._gold
+            tools.extend(
+                [
+                    (
+                        types.FunctionDeclaration(
+                            name="gold_list_tables",
+                            description="List available tables in iceberg.gold grouped by topic (sales, ops, cx, funnel, journey, ml, reco, dq, search).",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "topic": {"type": "string", "description": "Optional topic prefix: sales, ops, cx, funnel, journey, ml, reco, dq, search."},
+                                },
+                            },
+                        ),
+                        lambda args: gold.list_tables(topic=args.get("topic")),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="gold_describe_table",
+                            description="Get column names and Trino data types for a table in iceberg.gold.",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "table_name": {"type": "string", "description": "Gold table name, e.g. 'sales__daily' or 'cx__complaint_topics'."},
+                                },
+                                "required": ["table_name"],
+                            },
+                        ),
+                        lambda args: gold.describe_table(str(args.get("table_name", ""))),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="gold_query_readonly",
+                            description="Execute a single read-only Trino SELECT/WITH query on iceberg.gold.* tables (auto-limited to <=100 rows).",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "sql": {"type": "string", "description": "Trino SQL SELECT or WITH query referencing only iceberg.gold tables."},
+                                    "limit": {"type": "integer", "description": "Max rows to return (1-100). Default 50."},
+                                },
+                                "required": ["sql"],
+                            },
+                        ),
+                        lambda args: gold.query_readonly(sql=str(args.get("sql", "")), limit=args.get("limit", 50)),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="gold_get_recommendations",
+                            description="Fetch ALS personalized recommendations (reco__user_top_n) or similar products (reco__item_similar) enriched with search__product_documents.",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "product_key": {"type": "string", "description": "Optional product_key for similar items."},
+                                    "customer_key": {"type": "string", "description": "Optional customer_key for personalized top-N."},
+                                    "limit": {"type": "integer", "description": "Max recommendations (1-25). Default 10."},
+                                },
+                            },
+                        ),
+                        lambda args: gold.get_recommendations(
+                            product_key=args.get("product_key"),
+                            customer_key=args.get("customer_key"),
+                            limit=args.get("limit", 10),
+                        ),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="gold_search_support_kb",
+                            description="Search the customer support FAQ/intent knowledge base in iceberg.gold.search__support_kb (27 Bitext intents).",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "query": {"type": "string", "description": "Keywords (e.g. 'cancel', 'refund', 'invoice', 'shipping')."},
+                                    "limit": {"type": "integer", "description": "Max intents (1-27). Default 8."},
+                                },
+                                "required": ["query"],
+                            },
+                        ),
+                        lambda args: gold.search_support_kb(query=str(args.get("query", "")), limit=args.get("limit", 8)),
+                    ),
+                ]
+            )
+        if self._superset is not None:
+            ss = self._superset
+            tools.extend(
+                [
+                    (
+                        types.FunctionDeclaration(
+                            name="superset_list_dashboards",
+                            description="List approved Superset dashboards accessible to serving_user.",
+                            parameters_json_schema={"type": "object", "properties": {}},
+                        ),
+                        lambda _args: ss.list_dashboards(),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="superset_list_charts",
+                            description="Search approved Superset charts by keyword (e.g. 'giao trễ', 'người bán', 'doanh thu').",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "keyword": {"type": "string", "description": "Optional substring filter on chart name or dataset."},
+                                    "limit": {"type": "integer", "description": "Max charts (1-100). Default 30."},
+                                },
+                            },
+                        ),
+                        lambda args: ss.list_charts(keyword=args.get("keyword"), limit=args.get("limit", 30)),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="superset_get_chart_data",
+                            description="Fetch exact approved KPI/chart data and SQL from Superset by chart_id.",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "chart_id": {"type": "integer", "description": "Exact chart_id from superset_list_charts."},
+                                    "max_rows": {"type": "integer", "description": "Max data rows to return (1-60). Default 30."},
+                                },
+                                "required": ["chart_id"],
+                            },
+                        ),
+                        lambda args: ss.get_chart_data(chart_id=int(args.get("chart_id", 0)), max_rows=args.get("max_rows", 30)),
+                    ),
+                ]
+            )
+        return tools
 
     def _catalog_tools(self) -> list[tuple[types.FunctionDeclaration, ToolHandler]]:
         if self._om is None:
@@ -179,18 +341,12 @@ class ToolRegistry:
                     parameters_json_schema={
                         "type": "object",
                         "properties": {
-                            "schema_filter": {
-                                "type": "string",
-                                "description": "Optional substring filter such as 'gold', 'silver', 'bronze', 'olist', or 'shop'.",
-                            },
+                            "schema_filter": {"type": "string", "description": "Optional substring filter such as 'gold', 'silver', 'bronze', 'olist', or 'shop'."},
                             "limit": {"type": "integer", "description": "Max tables to return (1-100). Default 40."},
                         },
                     },
                 ),
-                lambda args: om.list_tables(
-                    schema_filter=args.get("schema_filter"),
-                    limit=args.get("limit", 40),
-                ),
+                lambda args: om.list_tables(schema_filter=args.get("schema_filter"), limit=args.get("limit", 40)),
             ),
             (
                 types.FunctionDeclaration(
@@ -219,10 +375,7 @@ class ToolRegistry:
                     parameters_json_schema={
                         "type": "object",
                         "properties": {
-                            "table_name": {
-                                "type": "string",
-                                "description": "Full FQN (lakehouse_trino.iceberg.gold.sales__orders_wide) or short name (gold.sales__orders_wide).",
-                            },
+                            "table_name": {"type": "string", "description": "Full FQN (lakehouse_trino.iceberg.gold.sales__orders_wide) or short name (gold.sales__orders_wide)."},
                         },
                         "required": ["table_name"],
                     },
@@ -236,10 +389,7 @@ class ToolRegistry:
                     parameters_json_schema={
                         "type": "object",
                         "properties": {
-                            "table_name": {
-                                "type": "string",
-                                "description": "Full FQN or short name (e.g. gold.sales__orders_wide).",
-                            },
+                            "table_name": {"type": "string", "description": "Full FQN or short name (e.g. gold.sales__orders_wide)."},
                             "upstream_depth": {"type": "integer", "description": "Upstream hops (0-5). Default 3."},
                             "downstream_depth": {"type": "integer", "description": "Downstream hops (0-5). Default 2."},
                         },
@@ -256,6 +406,34 @@ class ToolRegistry:
 
     def _ops_tools(self) -> list[tuple[types.FunctionDeclaration, ToolHandler]]:
         tools: list[tuple[types.FunctionDeclaration, ToolHandler]] = []
+        if self._prom is not None:
+            prom = self._prom
+            tools.extend(
+                [
+                    (
+                        types.FunctionDeclaration(
+                            name="prom_cluster_health",
+                            description="Check Prometheus scrape target health (up/down), Trino running queries, and host RAM usage %.",
+                            parameters_json_schema={"type": "object", "properties": {}},
+                        ),
+                        lambda _args: prom.cluster_health(),
+                    ),
+                    (
+                        types.FunctionDeclaration(
+                            name="prom_resource_metrics",
+                            description="Inspect container memory (MB) and 5m CPU usage (%) from Prometheus cAdvisor metrics.",
+                            parameters_json_schema={
+                                "type": "object",
+                                "properties": {
+                                    "service_filter": {"type": "string", "description": "Optional substring filter (e.g. 'trino', 'spark', 'airflow')."},
+                                    "limit": {"type": "integer", "description": "Max containers (1-30). Default 12."},
+                                },
+                            },
+                        ),
+                        lambda args: prom.resource_metrics(service_filter=args.get("service_filter"), limit=args.get("limit", 12)),
+                    ),
+                ]
+            )
         if self._es is not None:
             es = self._es
             tools.extend(
@@ -429,12 +607,20 @@ class ToolRegistry:
     def for_mode(self, mode: ChatMode) -> tuple[list[types.FunctionDeclaration], dict[str, ToolHandler], dict[str, bool]]:
         pairs: list[tuple[types.FunctionDeclaration, ToolHandler]] = []
         active: dict[str, bool] = {}
+        if mode in ("auto", "data"):
+            pairs.extend(self._data_tools())
+            if self._gold is not None:
+                active["trino_gold"] = True
+            if self._superset is not None:
+                active["superset"] = True
         if mode in ("auto", "catalog"):
             pairs.extend(self._catalog_tools())
             if self._om is not None:
                 active["openmetadata"] = True
         if mode in ("auto", "ops"):
             pairs.extend(self._ops_tools())
+            if self._prom is not None:
+                active["prometheus"] = True
             if self._es is not None:
                 active["elasticsearch"] = True
             if self._af is not None:
@@ -454,11 +640,16 @@ async def lifespan(app: FastAPI):
     app.state.models = dict(MODEL_DISPLAY_NAMES)
     app.state.models.setdefault(app.state.model, "BigHouse Gemini")
 
+    gold_client = TrinoGoldClient(settings) if settings.trino_gold_configured else None
+    superset_client = SupersetClient(settings) if settings.superset_configured else None
     om_client = OpenMetadataClient(settings) if settings.openmetadata_configured else None
+    prom_client = PrometheusClient(settings) if settings.prometheus_configured else None
     es_client = ElasticsearchLogsClient(settings) if settings.elasticsearch_configured else None
     af_client = AirflowClient(settings) if settings.airflow_configured else None
     trino_ops_client = TrinoOpsClient(settings) if settings.trino_ops_configured else None
-    app.state.tools = ToolRegistry(om_client, es_client, af_client, trino_ops_client)
+    app.state.tools = ToolRegistry(
+        gold_client, superset_client, om_client, prom_client, es_client, af_client, trino_ops_client
+    )
 
     app.state.gemini = None
     try:
@@ -469,7 +660,7 @@ async def lifespan(app: FastAPI):
         else:
             yield
     finally:
-        for client in (om_client, es_client, af_client):
+        for client in (superset_client, om_client, prom_client, es_client, af_client):
             if client is not None:
                 await client.aclose()
 
@@ -483,25 +674,31 @@ def _available_modes(settings: Settings) -> list[dict[str, Any]]:
         {
             "id": "auto",
             "label": "Auto",
-            "description": "OpenMetadata + Logs & Ops",
-            "available": settings.catalog_enabled or settings.ops_enabled,
+            "description": "Data + Catalog + Ops (7 nguồn)",
+            "available": settings.data_enabled or settings.catalog_enabled or settings.ops_enabled,
+        },
+        {
+            "id": "data",
+            "label": "Data (Gold & BI)",
+            "description": "Superset & 37 bảng iceberg.gold",
+            "available": settings.data_enabled,
         },
         {
             "id": "catalog",
             "label": "Catalog (OM)",
-            "description": "Chỉ đọc OpenMetadata (schema, lineage)",
+            "description": "OpenMetadata: schema & lineage",
             "available": settings.catalog_enabled,
         },
         {
             "id": "ops",
             "label": "Ops & Logs",
-            "description": "Chỉ đọc ES logs, Airflow API, Trino ops",
+            "description": "Prometheus, ES, Airflow, Trino ops",
             "available": settings.ops_enabled,
         },
         {
             "id": "chat_only",
             "label": "Chat only",
-            "description": "Chỉ trò chuyện Gemini, không gọi tool",
+            "description": "Chỉ Gemini, không gọi tool",
             "available": True,
         },
     ]
@@ -526,11 +723,13 @@ async def status(request: Request):
 def _resolve_mode(requested: ChatMode | None, settings: Settings) -> ChatMode:
     if requested is None:
         return settings.default_mode  # type: ignore[return-value]
+    if requested == "data" and not settings.data_enabled:
+        raise HTTPException(503, "Data connectors (Superset / Trino gold) are not configured on this server.")
     if requested == "catalog" and not settings.catalog_enabled:
         raise HTTPException(503, "OpenMetadata connector is not configured on this server.")
     if requested == "ops" and not settings.ops_enabled:
         raise HTTPException(503, "Ops & Logs connectors are not configured on this server.")
-    if requested == "auto" and not (settings.catalog_enabled or settings.ops_enabled):
+    if requested == "auto" and not (settings.data_enabled or settings.catalog_enabled or settings.ops_enabled):
         return "chat_only"
     return requested
 
@@ -628,7 +827,6 @@ async def generate_reply(
                 yield {"done": True, "metrics": metrics, "tools_used": tools_used}
                 return
 
-            # Tool-calling loop: keep model Content verbatim to preserve thought_signature.
             final_text = ""
             total_tokens = 0
             for _round in range(MAX_TOOL_ROUNDS):
@@ -676,7 +874,6 @@ async def generate_reply(
 
                 contents.append(types.Content(role="user", parts=response_parts))
             else:
-                # Hit max tool rounds: request final synthesis without tools.
                 stream = await request.app.state.gemini.models.generate_content_stream(
                     model=model,
                     contents=contents,

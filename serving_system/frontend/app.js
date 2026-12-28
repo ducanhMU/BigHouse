@@ -34,15 +34,17 @@
   const markdown = window.markdownit?.({ html: false, linkify: true });
 
   const MODE_LABELS = {
-    auto: 'Catalog & Logs',
+    auto: 'Full Lakehouse',
+    data: 'Data (Gold & BI)',
     catalog: 'Catalog (OM)',
     ops: 'Ops & Logs',
     chat_only: 'Chat only',
   };
   const MODE_META = {
-    auto: { icon: '#i-spark', tone: 'purple', sub: 'OM + Ops', desc: 'Kết hợp OpenMetadata & Logs/Ops' },
-    catalog: { icon: '#i-database', tone: 'blue', sub: 'OpenMetadata', desc: 'Chỉ đọc schema, mô tả & lineage' },
-    ops: { icon: '#i-flow', tone: 'peach', sub: 'ES · Airflow · Trino', desc: 'Chỉ đọc log, DAG & ingest_log' },
+    auto: { icon: '#i-spark', tone: 'purple', sub: 'Data · Catalog · Ops', desc: 'Tất cả 7 nguồn chỉ đọc Lakehouse' },
+    data: { icon: '#i-chart', tone: 'green', sub: 'Gold & Superset', desc: '37 bảng iceberg.gold & 22 charts' },
+    catalog: { icon: '#i-database', tone: 'blue', sub: 'OpenMetadata', desc: 'Schema, mô tả cột & lineage' },
+    ops: { icon: '#i-flow', tone: 'peach', sub: 'Prom · ES · AF · Trino', desc: 'Metrics, log, DAG & ingest_log' },
     chat_only: { icon: '#i-chat', tone: 'slate', sub: 'Gemini only', desc: 'Chỉ Gemini, không gọi tool' },
   };
 
@@ -167,7 +169,10 @@
   function connectorSummary() {
     const c = builtIn?.connectors || {};
     const names = [];
+    if (c.trino_gold) names.push('Trino gold');
+    if (c.superset) names.push('Superset');
     if (c.openmetadata) names.push('OpenMetadata');
+    if (c.prometheus) names.push('Prometheus');
     if (c.elasticsearch) names.push('Elasticsearch');
     if (c.airflow) names.push('Airflow');
     if (c.trino_ops) names.push('Trino ops');
@@ -189,14 +194,17 @@
       if (!builtIn.configured) {
         $('#connectionLabel').textContent = 'Gemini key missing';
         $('#composerNote').textContent = 'Set GEMINI_API_KEY in BigHouse/.env and restart the chat server.';
+      } else if (mode === 'data') {
+        $('#connectionLabel').textContent = 'Data (Gold & BI)';
+        $('#composerNote').textContent = 'Read-only Data scope (Superset API + 37 iceberg.gold tables).';
       } else if (mode === 'catalog') {
         $('#connectionLabel').textContent = 'Catalog (OM)';
         $('#composerNote').textContent = 'Read-only OpenMetadata scope (schemas, descriptions, lineage).';
       } else if (mode === 'ops') {
         $('#connectionLabel').textContent = 'Ops & Logs';
-        $('#composerNote').textContent = 'Read-only Ops scope (Elasticsearch logs, Airflow API v2, Trino ops.public.ingest_log).';
+        $('#composerNote').textContent = 'Read-only Ops scope (Prometheus, Elasticsearch, Airflow API v2, Trino ops).';
       } else if (mode === 'auto' && sources.length) {
-        $('#connectionLabel').textContent = 'Catalog & Logs';
+        $('#connectionLabel').textContent = sources.length >= 6 ? 'Full Lakehouse' : 'Catalog & Logs';
         $('#composerNote').textContent = `Connected read-only: ${sources.join(', ')}.`;
       } else {
         $('#connectionLabel').textContent = 'Chat only';

@@ -9,19 +9,25 @@ services:
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
+      TRINO_HOST: trino
+      TRINO_PORT: "8443"
+      TRINO_VERIFY_SSL: "false"
+      TRINO_SERVING_USER: serving_user
+      TRINO_SERVING_USER_PASSWORD: ${TRINO_SERVING_USER_PASSWORD:-}
+      TRINO_SERVING_OPS_USER: serving_ops
+      TRINO_SERVING_OPS_PASSWORD: ${TRINO_SERVING_OPS_PASSWORD:-}
+      SUPERSET_URL: http://superset:8088
+      SUPERSET_SERVING_USER: serving_user
+      SUPERSET_SERVING_USER_PASSWORD: ${SUPERSET_SERVING_USER_PASSWORD:-}
       OPENMETADATA_URL: http://openmetadata:8585
       OPENMETADATA_SERVING_BOT_TOKEN: ${OPENMETADATA_SERVING_BOT_TOKEN:-}
+      PROMETHEUS_URL: http://prometheus:9090
       ELASTICSEARCH_URL: http://elasticsearch:9200
       ES_SERVING_OPS_USER: serving_ops
       ES_SERVING_OPS_PASSWORD: ${ES_SERVING_OPS_PASSWORD:-}
       AIRFLOW_URL: http://airflow-apiserver:8080
       AIRFLOW_SERVING_OPS_USER: serving_ops
       AIRFLOW_SERVING_OPS_PASSWORD: ${AIRFLOW_SERVING_OPS_PASSWORD:-}
-      TRINO_HOST: trino
-      TRINO_PORT: "8443"
-      TRINO_SERVING_OPS_USER: serving_ops
-      TRINO_SERVING_OPS_PASSWORD: ${TRINO_SERVING_OPS_PASSWORD:-}
-      TRINO_VERIFY_SSL: "false"
     ports:
       - "${BIND_IP:-127.0.0.1}:8501:8000"
     mem_limit: 512m
