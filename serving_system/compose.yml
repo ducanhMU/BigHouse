@@ -1,10 +1,28 @@
 # Service names must start with serving- for `lh deploy serving`.
 services:
-  serving-frontend:
-    image: nginx:1.27-alpine
+  serving-chat:
+    build:
+      context: .
+      dockerfile: preview/Dockerfile
     profiles: [serving]
     restart: unless-stopped
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.5-flash-lite}
+      OPENMETADATA_URL: http://openmetadata:8585
+      OPENMETADATA_SERVING_BOT_TOKEN: ${OPENMETADATA_SERVING_BOT_TOKEN:-}
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ES_SERVING_OPS_USER: serving_ops
+      ES_SERVING_OPS_PASSWORD: ${ES_SERVING_OPS_PASSWORD:-}
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_SERVING_OPS_USER: serving_ops
+      AIRFLOW_SERVING_OPS_PASSWORD: ${AIRFLOW_SERVING_OPS_PASSWORD:-}
+      TRINO_HOST: trino
+      TRINO_PORT: "8443"
+      TRINO_SERVING_OPS_USER: serving_ops
+      TRINO_SERVING_OPS_PASSWORD: ${TRINO_SERVING_OPS_PASSWORD:-}
+      TRINO_VERIFY_SSL: "false"
     ports:
-      - "${BIND_IP:-127.0.0.1}:8501:80"
-    volumes:
-      - ./frontend:/usr/share/nginx/html:ro
+      - "${BIND_IP:-127.0.0.1}:8501:8000"
+    mem_limit: 512m
+    cpus: 0.75

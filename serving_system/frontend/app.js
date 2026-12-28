@@ -1,7 +1,12 @@
 (() => {
   'use strict';
   const $ = (selector) => document.querySelector(selector);
-  const keys = { chats: 'lakehouse-ai.chats.v1', endpoint: 'lakehouse-ai.endpoint.v1', model: 'lakehouse-ai.model.v1' };
+  const keys = {
+    chats: 'lakehouse-ai.chats.v1',
+    endpoint: 'lakehouse-ai.endpoint.v1',
+    model: 'lakehouse-ai.model.v1',
+    mode: 'lakehouse-ai.mode.v1',
+  };
   const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
   const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { showToast('Could not save to this browser. Check your storage settings.'); return false; } };
   let chats = read(keys.chats, []);
@@ -10,6 +15,7 @@
   let endpoint = read(keys.endpoint, '');
   if (typeof endpoint !== 'string') endpoint = '';
   let selectedModel = read(keys.model, '');
+  let selectedMode = read(keys.mode, '');
   let builtIn = null;
   let activeId = null;
   let sending = false;
@@ -20,8 +26,25 @@
   const dialog = $('#settingsDialog');
   const modelPicker = $('#modelPicker');
   const geminiModels = $('#geminiModels');
+  const modeBar = $('#modeBar');
+  const modeTrigger = $('#modeTrigger');
+  const modePicker = $('#modePicker');
+  const modeOptions = $('#modeOptions');
   const numberFormat = new Intl.NumberFormat();
   const markdown = window.markdownit?.({ html: false, linkify: true });
+
+  const MODE_LABELS = {
+    auto: 'Catalog & Logs',
+    catalog: 'Catalog (OM)',
+    ops: 'Ops & Logs',
+    chat_only: 'Chat only',
+  };
+  const MODE_META = {
+    auto: { icon: '#i-spark', tone: 'purple', sub: 'OM + Ops', desc: 'Kết hợp OpenMetadata & Logs/Ops' },
+    catalog: { icon: '#i-database', tone: 'blue', sub: 'OpenMetadata', desc: 'Chỉ đọc schema, mô tả & lineage' },
+    ops: { icon: '#i-flow', tone: 'peach', sub: 'ES · Airflow · Trino', desc: 'Chỉ đọc log, DAG & ingest_log' },
+    chat_only: { icon: '#i-chat', tone: 'slate', sub: 'Gemini only', desc: 'Chỉ Gemini, không gọi tool' },
+  };
 
   if (markdown) {
     const validateLink = markdown.validateLink;
@@ -61,6 +84,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.classList.remove('visible'), 4500);
   }
+
   function modelOptions() {
     if (Array.isArray(builtIn?.models)) return builtIn.models;
     return builtIn ? [{ id: builtIn.model, display_name: builtIn.display_name || 'BigHouse Gemini' }] : [];
@@ -69,6 +93,54 @@
   function activeModel() {
     return modelOptions().find((model) => model.id === selectedModel)
       ?? modelOptions().find((model) => model.id === builtIn?.model);
+  }
+
+  function availableModes() {
+    if (Array.isArray(builtIn?.modes) && builtIn.modes.length) return builtIn.modes;
+    return [{ id: builtIn?.mode || 'chat_only', label: MODE_LABELS[builtIn?.mode] || 'Chat only', available: true }];
+  }
+
+  function activeMode() {
+    const modes = availableModes();
+    const chosen = modes.find((m) => m.id === selectedMode && m.available);
+    if (chosen) return chosen.id;
+    const fallback = modes.find((m) => m.id === builtIn?.mode && m.available) ?? modes.find((m) => m.available);
+    return fallback?.id || 'chat_only';
+  }
+
+  function renderModePicker() {
+    const show = !endpoint && builtIn && Array.isArray(builtIn.modes) && builtIn.modes.length > 1;
+    modeBar.hidden = !show;
+    if (!show) return;
+    const current = activeMode();
+    const activeObj = builtIn.modes.find((m) => m.id === current) || builtIn.modes[0];
+    const activeMeta = MODE_META[current] || MODE_META.auto;
+
+    const triggerIcon = $('#modeTriggerIcon');
+    triggerIcon.className = `mode-trigger-icon ${activeMeta.tone}`;
+    triggerIcon.querySelector('use').setAttribute('href', activeMeta.icon);
+    $('#modeTriggerLabel').textContent = activeObj?.label || MODE_LABELS[current] || current;
+    $('#modeTriggerSub').textContent = activeMeta.sub;
+
+    const template = $('#modeOptionTemplate');
+    const rows = builtIn.modes.map((m) => {
+      const row = template.content.firstElementChild.cloneNode(true);
+      const meta = MODE_META[m.id] || MODE_META.chat_only;
+      const isActive = m.id === current;
+      row.dataset.mode = m.id;
+      row.disabled = !m.available;
+      row.setAttribute('aria-pressed', String(isActive));
+      const iconBox = row.querySelector('.mode-icon');
+      iconBox.className = `mode-icon ${meta.tone}`;
+      iconBox.querySelector('use').setAttribute('href', meta.icon);
+      row.querySelector('strong').textContent = m.label;
+      row.querySelector('small').textContent = meta.desc || m.description || '';
+      const status = row.querySelector('.mode-status');
+      status.textContent = isActive ? 'Active' : m.available ? 'Available' : 'Off';
+      status.classList.toggle('active', isActive);
+      return row;
+    });
+    modeOptions.replaceChildren(...rows);
   }
 
   function renderModelPicker() {
@@ -92,40 +164,71 @@
     geminiModels.replaceChildren(...rows);
   }
 
+  function connectorSummary() {
+    const c = builtIn?.connectors || {};
+    const names = [];
+    if (c.openmetadata) names.push('OpenMetadata');
+    if (c.elasticsearch) names.push('Elasticsearch');
+    if (c.airflow) names.push('Airflow');
+    if (c.trino_ops) names.push('Trino ops');
+    return names;
+  }
+
   function updateConnection() {
     renderModelPicker();
+    renderModePicker();
+    const btn = $('#connectionButton');
+    const connected = Boolean(!endpoint && builtIn?.configured && connectorSummary().length);
 
     if (endpoint) {
       $('#connectionLabel').textContent = 'Custom endpoint';
       $('#composerNote').textContent = 'Messages go to your configured endpoint.';
     } else if (builtIn) {
-      $('#connectionLabel').textContent = builtIn.configured ? 'Chat only' : 'Gemini key missing';
-      $('#composerNote').textContent = builtIn.configured
-        ? 'Gemini can answer general questions. This chat has no connected data.'
-        : 'Set GEMINI_API_KEY in BigHouse/.env and restart the chat server.';
+      const mode = activeMode();
+      const sources = connectorSummary();
+      if (!builtIn.configured) {
+        $('#connectionLabel').textContent = 'Gemini key missing';
+        $('#composerNote').textContent = 'Set GEMINI_API_KEY in BigHouse/.env and restart the chat server.';
+      } else if (mode === 'catalog') {
+        $('#connectionLabel').textContent = 'Catalog (OM)';
+        $('#composerNote').textContent = 'Read-only OpenMetadata scope (schemas, descriptions, lineage).';
+      } else if (mode === 'ops') {
+        $('#connectionLabel').textContent = 'Ops & Logs';
+        $('#composerNote').textContent = 'Read-only Ops scope (Elasticsearch logs, Airflow API v2, Trino ops.public.ingest_log).';
+      } else if (mode === 'auto' && sources.length) {
+        $('#connectionLabel').textContent = 'Catalog & Logs';
+        $('#composerNote').textContent = `Connected read-only: ${sources.join(', ')}.`;
+      } else {
+        $('#connectionLabel').textContent = 'Chat only';
+        $('#composerNote').textContent = 'Gemini can answer general questions. No tools active in this mode.';
+      }
     } else {
       $('#connectionLabel').textContent = 'Backend not connected';
       $('#composerNote').textContent = 'Connect an AI backend in settings to start a conversation.';
     }
-    $('#connectionButton').classList.toggle('configured', Boolean(endpoint || builtIn?.configured));
+    btn.classList.toggle('configured', Boolean(endpoint || builtIn?.configured));
+    btn.classList.toggle('connected', connected);
   }
+
   async function detectBackend() {
     try {
       const response = await fetch('/api/chat/status', { signal: AbortSignal.timeout(3000) });
       if (!response.ok) return;
       const status = await response.json();
-      if (status.mode === 'chat_only' && typeof status.configured === 'boolean') builtIn = status;
+      if (typeof status.configured === 'boolean') builtIn = status;
     } catch {
       // The standalone static preview can still use a custom endpoint.
     } finally {
       if (!sending) updateConnection();
     }
   }
+
   function resizePrompt() { prompt.style.height = 'auto'; prompt.style.height = `${Math.min(prompt.scrollHeight, 160)}px`; }
   function closeSidebar() { $('#sidebar').classList.remove('open'); $('#sidebarOverlay').classList.remove('open'); }
   function createId() { return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`; }
   function activeChat() { return chats.find((chat) => chat.id === activeId); }
   function saveChats() { write(keys.chats, chats); }
+
   function renderHistory() {
     history.replaceChildren();
     const query = $('#searchInput').value.trim().toLowerCase();
@@ -145,6 +248,7 @@
       item.append(select, remove); history.append(item);
     }
   }
+
   function replyMetrics(metrics) {
     const result = {};
     for (const key of ['output_tokens', 'ttft_ms']) {
@@ -163,7 +267,25 @@
     tracker.hidden = items.length === 0;
   }
 
-  function appendMessage(role, content, metrics) {
+  function renderToolChips(container, toolsUsed) {
+    if (!container) return;
+    if (!Array.isArray(toolsUsed) || !toolsUsed.length) {
+      container.replaceChildren();
+      container.hidden = true;
+      return;
+    }
+    container.replaceChildren(
+      ...toolsUsed.map((name) => {
+        const chip = document.createElement('span');
+        chip.className = 'tool-chip';
+        chip.textContent = String(name);
+        return chip;
+      })
+    );
+    container.hidden = false;
+  }
+
+  function appendMessage(role, content, metrics, toolsUsed) {
     const row = document.createElement('article'); row.className = `message ${role}`;
     const avatar = document.createElement('div'); avatar.className = 'message-avatar';
     const mark = document.createElement('img');
@@ -175,6 +297,8 @@
     const name = document.createElement('strong'); name.textContent = role === 'user' ? 'USER' : 'BigHouse';
     const text = document.createElement(role === 'user' ? 'p' : 'div');
     let tracker;
+    let toolActivity;
+    let toolChips;
     if (role === 'user') {
       text.textContent = content;
       body.append(name);
@@ -184,25 +308,34 @@
       tracker.title = 'Output tokens reported by the provider. TTFT measures time from the server request to the first visible text.';
       renderMetrics(tracker, metrics);
       heading.append(name, tracker);
-      body.append(heading);
+      toolActivity = document.createElement('div'); toolActivity.className = 'tool-activity'; toolActivity.hidden = true;
+      toolChips = document.createElement('div'); toolChips.className = 'tool-chips';
+      renderToolChips(toolChips, toolsUsed);
+      body.append(heading, toolActivity);
       text.className = 'message-markdown';
       renderReply(text, content);
+      body.append(text, toolChips);
+      row.append(avatar, body);
+      messages.append(row);
+      return { text, tracker, toolActivity, toolChips };
     }
     body.append(text); row.append(avatar, body); messages.append(row);
     return { text, tracker };
   }
-  async function readReply(response, onDelta) {
+
+  async function readReply(response, onDelta, onToolEvent) {
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new Error(typeof body?.detail === 'string' ? body.detail : `The endpoint returned HTTP ${response.status}.`);
     }
     if (!response.headers.get('Content-Type')?.includes('application/x-ndjson')) {
       const body = await response.json();
-      return { reply: body.reply, metrics: replyMetrics(body.metrics) };
+      return { reply: body.reply, metrics: replyMetrics(body.metrics), toolsUsed: body.tools_used || [] };
     }
     let buffer = '';
     let reply = '';
     let metrics = {};
+    let toolsUsed = [];
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
       const lines = (buffer + chunk).split('\n');
       buffer = lines.pop();
@@ -210,8 +343,10 @@
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event.error) throw new Error(event.error);
+        if (event.tool_event && onToolEvent) onToolEvent(event.tool_event);
         if (event.metrics) metrics = { ...metrics, ...replyMetrics(event.metrics) };
-        if (event.done === true) return { reply, metrics };
+        if (Array.isArray(event.tools_used)) toolsUsed = event.tools_used;
+        if (event.done === true) return { reply, metrics, toolsUsed };
         if (typeof event.delta === 'string') {
           reply += event.delta;
           onDelta(reply, event.metrics ? metrics : undefined);
@@ -220,19 +355,26 @@
     }
     throw new Error('The reply was interrupted.');
   }
+
   function render() {
     const chat = activeChat();
     const hasMessages = Boolean(chat && chat.messages.length);
     $('#welcome').hidden = hasMessages; messages.hidden = !hasMessages;
     messages.replaceChildren();
-    if (chat) chat.messages.forEach((message) => { if (message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string') appendMessage(message.role, message.content, message.metrics); });
+    if (chat) chat.messages.forEach((message) => {
+      if (message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string') {
+        appendMessage(message.role, message.content, message.metrics, message.toolsUsed);
+      }
+    });
     renderHistory();
     $('#chatArea').scrollTop = $('#chatArea').scrollHeight;
   }
+
   function newChat() {
     if (sending) return showToast('Wait for the current response to finish.');
     activeId = null; prompt.value = ''; resizePrompt(); render(); closeSidebar(); prompt.focus();
   }
+
   function openSettings() { $('#endpoint').value = endpoint; if (!dialog.open) dialog.showModal(); }
   $('#newChat').addEventListener('click', newChat);
   $('#openSidebar').addEventListener('click', () => { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('open'); });
@@ -242,6 +384,16 @@
   $('#searchInput').addEventListener('input', renderHistory);
   $('#settingsButton').addEventListener('click', openSettings);
   $('#connectionButton').addEventListener('click', openSettings);
+  modeOptions.addEventListener('click', (event) => {
+    const row = event.target.closest('button[data-mode]');
+    if (!row || row.disabled) return;
+    if (sending) return showToast('Wait for the current response to finish.');
+    selectedMode = row.dataset.mode;
+    write(keys.mode, selectedMode);
+    updateConnection();
+    modePicker.hidePopover?.();
+    modeTrigger.focus();
+  });
   geminiModels.addEventListener('click', (event) => {
     const row = event.target.closest('button[data-model]');
     if (!row || row.disabled) return;
@@ -294,7 +446,7 @@
     $('#sendButton').disabled = true;
     prompt.readOnly = true;
     $('#composerNote').textContent = 'Waiting for a response…';
-    const { text: responseText, tracker } = appendMessage('assistant', 'Thinking…');
+    const { text: responseText, tracker, toolActivity, toolChips } = appendMessage('assistant', 'Thinking…');
     const chatArea = $('#chatArea');
     chatArea.scrollTop = chatArea.scrollHeight;
     let animationFrame;
@@ -308,26 +460,47 @@
         },
         body: JSON.stringify(endpoint
           ? { messages: requestMessages }
-          : { messages: requestMessages.slice(-41), model: activeModel()?.id }),
+          : { messages: requestMessages.slice(-41), model: activeModel()?.id, mode: activeMode() }),
         signal: AbortSignal.timeout(85000),
       });
-      const { reply, metrics } = await readReply(response, (partial, liveMetrics) => {
-        if (liveMetrics) renderMetrics(tracker, liveMetrics);
-        pendingReply = partial;
-        if (animationFrame) return;
-        animationFrame = requestAnimationFrame(() => {
-          animationFrame = undefined;
-          const atBottom = chatArea.scrollHeight - chatArea.scrollTop - chatArea.clientHeight < 48;
-          renderReply(responseText, pendingReply);
-          if (atBottom) chatArea.scrollTop = chatArea.scrollHeight;
-        });
-      });
+      const { reply, metrics, toolsUsed } = await readReply(
+        response,
+        (partial, liveMetrics) => {
+          if (liveMetrics) renderMetrics(tracker, liveMetrics);
+          if (toolActivity) toolActivity.hidden = true;
+          pendingReply = partial;
+          if (animationFrame) return;
+          animationFrame = requestAnimationFrame(() => {
+            animationFrame = undefined;
+            const atBottom = chatArea.scrollHeight - chatArea.scrollTop - chatArea.clientHeight < 48;
+            renderReply(responseText, pendingReply);
+            if (atBottom) chatArea.scrollTop = chatArea.scrollHeight;
+          });
+        },
+        (toolEvent) => {
+          if (!toolActivity) return;
+          const label = toolEvent.label || toolEvent.name || 'tool';
+          toolActivity.hidden = false;
+          toolActivity.dataset.status = toolEvent.status || 'running';
+          if (toolEvent.status === 'running') {
+            toolActivity.textContent = `Đang tra cứu: ${label}…`;
+            $('#composerNote').textContent = `Đang gọi ${label}…`;
+          } else if (toolEvent.status === 'error') {
+            toolActivity.textContent = `Lỗi khi gọi: ${label}`;
+          } else {
+            toolActivity.textContent = `Đã đọc: ${label}`;
+          }
+          chatArea.scrollTop = chatArea.scrollHeight;
+        }
+      );
       cancelAnimationFrame(animationFrame);
+      if (toolActivity) toolActivity.hidden = true;
       if (typeof reply !== 'string' || !reply.trim()) throw new Error('The endpoint returned no text.');
-      chat.messages.push({ role: 'assistant', content: reply.trim(), metrics });
+      chat.messages.push({ role: 'assistant', content: reply.trim(), metrics, toolsUsed });
       const atBottom = chatArea.scrollHeight - chatArea.scrollTop - chatArea.clientHeight < 48;
       renderReply(responseText, reply.trim());
       renderMetrics(tracker, metrics);
+      renderToolChips(toolChips, toolsUsed);
       if (atBottom) chatArea.scrollTop = chatArea.scrollHeight;
       saveChats();
     } catch (error) {
