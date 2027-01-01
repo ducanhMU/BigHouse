@@ -25,7 +25,7 @@ replay:
 
 live:
   orders_per_minute: {VN: 6, US: 4}      # trung bình cả ngày, trước hệ số giờ và peaks
-  scale: 1                               # nhân số phiên (máy yếu thì giảm)
+  scale: 0.3                             # nhân số phiên và đơn. 01/01/2027 giảm 1 -> 0.3: ~3 triệu -> ~0,9 triệu sự kiện/ngày, server có hạn
   max_events_per_sec: 1000               # cao điểm (Black Friday × giờ tối) khoảng 400–500/s
   catalog_size: 6000                     # số sản phẩm Amazon đưa vào shop.products
   lifecycle_scale: 6                     # vòng đời chạy nhanh gấp N lần (6: giao hàng 4–28 giờ thay vì 1–7 ngày)

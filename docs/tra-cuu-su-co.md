@@ -27,12 +27,14 @@
 ### Trino chết, restart liên tục khi chạy gold
 - **Dấu hiệu:** log Trino có `Terminating due to java.lang.OutOfMemoryError`; dbt báo mất kết nối; `docker stats` thấy Trino gần chạm giới hạn RAM.
 - **Nguyên nhân (23/12):** hết **heap JVM**, không phải container hết RAM. Hai model review 4,6 triệu dòng chạy song song cần 4,9 GB trên heap 4 GB.
-- **Đã sửa:** heap 6 GB (`infra/trino/etc/jvm.config`), container 8 GB, 2 GB/query, dbt 2 luồng, model nặng (tag `nang`) chạy 1 luồng trước, pool Airflow `trino` 1 slot.
+- **Đã sửa:** heap 8 GB (`infra/trino/etc/jvm.config`, từ 01/01/2027; trước là 6 GB), container 10 GB, 3 GB/query, dbt 2 luồng, model nặng (tag `nang`) chạy 1 luồng trước, pool Airflow `trino` 1 slot.
 - **Nếu lặp lại:** xem ai đang chạy query song song (Trino Web UI → Queries); không chạy dbt tay khi DAG gold đang chạy; đo heap bằng metric ở mục 0.
 
-### dbt báo `EXCEEDED_LOCAL_MEMORY_LIMIT ... per-node memory limit of 2GB`
-- **Nguyên nhân:** một query vượt 2 GB. Hay gặp khi MERGE incremental `cx__review_sentiment` / `ml__review_training` sau khi silver đổi hàng loạt (ML chấm lại toàn bộ review).
+### dbt báo `EXCEEDED_LOCAL_MEMORY_LIMIT ... per-node memory limit of 3GB`
+- **Nguyên nhân:** một query vượt giới hạn mỗi query (3 GB từ 01/01/2027, trước là 2 GB). Hay gặp khi MERGE incremental `cx__review_sentiment` / `ml__review_training` sau khi silver đổi hàng loạt (ML chấm lại toàn bộ review).
 - **Đây là giới hạn bảo vệ:** chỉ query đó bị huỷ, Trino vẫn sống.
+- **Model lớn dần theo dữ liệu (26/12–01/01/2027):** `dq__injected_vs_detected` gom cả `ecom__events` + `ecom__event_receipts` (~29 triệu dòng) theo `event_id` rồi mới join ⇒ vượt 2 GB ở **mọi** lượt gold suốt 6 ngày (304 lượt `failed`; 100/102 model khác vẫn cập nhật). Sửa: lọc bảng lớn theo tập mã bị chèn trước khi gom (semi-join), chỉ xét lượt sinh 14 ngày gần nhất ⇒ đỉnh 458 MB. **Quy tắc:** model đọc bảng sự kiện phải lọc trước rồi mới `group by`/join; không nới giới hạn để chữa.
+- **"Trino chết" ban đêm:** máy ảo `friends-vm` **tắt theo lịch 16:00 UTC (23:00 VN) và bật 01:00 UTC (08:00 VN)** hằng ngày (`journalctl --list-boots`). Trong khoảng đó mọi dịch vụ đều không có, không phải Trino sập.
 - **Tự xử lý:** task `dbt_nang` thấy lỗi này sẽ tự chạy lại 2 model bằng `--full-refresh`.
 - **Làm tay:**
   ```bash

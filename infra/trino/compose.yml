@@ -47,8 +47,8 @@ services:
     depends_on:
       trino-auth-init: {condition: service_completed_successfully}
       lakekeeper-init: {condition: service_completed_successfully}
-    # Xmx6G (jvm.config) + code cache/metaspace/direct buffer: cần ~2G ngoài heap
-    mem_limit: 8g
+    # Xmx8G (jvm.config) + code cache/metaspace/direct buffer: cần ~2G ngoài heap. 01/01/2027: 6G/8g -> 8G/10g
+    mem_limit: 10g
     cpus: 3
 
   # Job: tạo namespace bronze/silver/gold (+ dev) trong catalog iceberg

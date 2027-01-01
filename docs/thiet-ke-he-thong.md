@@ -94,7 +94,7 @@ Ba nguyên tắc xuyên suốt:
 | Ingest | `kafka` (KRaft) + `kafka-ui` | Hàng đợi sự kiện, 72 giờ lưu | 1,5 GB |
 | | `nifi` 2 | Nạp mọi nguồn vào bronze (3 luồng) | 3 GB |
 | Tính toán | `spark-master`, `spark-worker`, `spark-history` | Spark 3.5 standalone; worker **3 core, 4 GB cho executor** | 5 GB (worker) |
-| | `trino` 484 | SQL trên Iceberg; heap 6 GB, tối đa 2 GB/query | 8 GB |
+| | `trino` 484 | SQL trên Iceberg; heap 8 GB, tối đa 3 GB/query | 10 GB |
 | Điều phối | `airflow-*` 3.3 | Lịch, Asset, chạy Spark (spark-submit) và dbt; pool `spark` 2 slot, `trino` 1 slot | 3 GB (scheduler) |
 | Catalog | `openmetadata` + `elasticsearch` | Danh mục dữ liệu, tag điều khiển nạp, lineage từ dbt | 2 GB + 2,5 GB |
 | Phục vụ | `superset` 6.1 | Dashboard trên gold qua Trino | 1,5 GB |
@@ -137,7 +137,7 @@ sequenceDiagram
 - **UCI** là 25 file CSV theo tháng thả vào `landing/uci_retail/`.
 - **Amazon** (review + metadata, 34 danh mục) và **Bitext** là file JSONL/CSV trong `landing/`.
 - **Tỷ giá ECB**: file tải hằng ngày vào `landing/ecb/`; VND không có trong ECB nên lấy seed `ref__vnd_usd_monthly`.
-- **Generator** (`data_flow/sources/generator/`) chế độ `live-shop` chạy liên tục cho VN và US: khoảng 50 sự kiện/giây, 600 đơn/giờ (cao điểm buổi tối gấp đôi). Nó ghi:
+- **Generator** (`data_flow/sources/generator/`) chế độ `live-shop` chạy liên tục cho VN và US: khoảng 15–20 sự kiện/giây, ~180 đơn/giờ (`scale: 0.3` từ 01/01/2027; cao điểm buổi tối gấp đôi). Nó ghi:
   - đơn/khách/review/trả hàng vào `src-shop-db` (schema `shop`, 6 bảng, cột `updated_at`),
   - sự kiện GA4 vào `web.ga4.events`, đổi trạng thái đơn vào `shop.oms.order_status`,
   - ticket CSKH và **manifest** (danh sách lỗi đã cố ý chèn, nhãn intent thật) vào `landing/` mỗi giờ.
@@ -214,7 +214,7 @@ flowchart LR
 | `ecom__p0__olist_batch` | tay | Olist là lịch sử, nạp một lần; có dbt riêng cho sales/ops |
 | `ecom__gold__chu_de` | Asset silver | gộp nhiều sự kiện vào lượt kế tiếp |
 | `ecom__ml__mo_hinh` | `50 4 * * *` (11:50 giờ VN) | conf `huan_luyen`, `cham_lai` |
-| `infra__iceberg__bao_tri` | `0 2 * * *` | gộp file nhỏ, xoá snapshot > 7 ngày, xoá file mồ côi |
+| `infra__iceberg__bao_tri` | `0 2 * * *` | xoá sự kiện sống VN/US > 14 ngày, gộp file nhỏ, xoá snapshot > 7 ngày, xoá file mồ côi |
 | `infra__dbt__openmetadata` | `45 2 * * *` | đẩy mô tả + lineage dbt lên OpenMetadata |
 | `infra__smoke__lakehouse` | tay | bài kiểm thông suốt hạ tầng |
 
@@ -280,9 +280,11 @@ Máy chủ 43 GB RAM, tổng giới hạn container khoảng 39 GB. Điểm ngh�
 
 | Thành phần | Giới hạn | Bài học |
 |---|---|---|
-| Trino | heap 6 GB, `query.max-memory` 2 GB/query | 23/12 Trino chết vì **hết heap** khi 2 model review 4,6 triệu dòng chạy song song (3 GB rồi 4,9 GB trên heap 4 GB). Sửa: heap 6 GB, model nặng chạy 1 luồng trước, pool `trino` 1 slot. Đo lại: cả gold tối đa 3,75 GB; 80 chart Superset 3,3 GB. 24/12 lỗi vượt 2 GB/query chỉ huỷ query đó, Trino vẫn sống. |
+| Trino | heap 8 GB, `query.max-memory` 3 GB/query (từ 01/01/2027; trước 6 GB / 2 GB) | 23/12 Trino chết vì **hết heap** khi 2 model review 4,6 triệu dòng chạy song song (3 GB rồi 4,9 GB trên heap 4 GB). Sửa: heap 6 GB, model nặng chạy 1 luồng trước, pool `trino` 1 slot. Đo lại: cả gold tối đa 3,75 GB; 80 chart Superset 3,3 GB. 24/12 lỗi vượt 2 GB/query chỉ huỷ query đó, Trino vẫn sống. 26/12–01/01 `dq__injected_vs_detected` vượt 2 GB mọi lượt vì bảng sự kiện tăng lên 29 triệu dòng: viết lại (lọc trước, đỉnh 458 MB). |
 | Spark worker | 3 core, 4 GB | Hai job cùng lúc thì job sau phải chờ core. Pool `spark` 2 slot. Job ML dùng 2 core, 3 GB executor. |
 | Kafka → bronze | lô 5 phút | Sinh nhiều file nhỏ ⇒ bảo trì 02:00 gộp file. |
+| Khối lượng dữ liệu | generator `scale: 0.3` (~0,9 triệu sự kiện/ngày); giữ sự kiện sống VN/US 14 ngày | Trước 01/01/2027 generator chạy `scale: 1` (~3 triệu sự kiện/ngày, 5,3 → 29 triệu dòng trong 8 ngày) và DAG bảo trì bị pause từ đầu. Nay DAG bảo trì xoá sự kiện VN/US cũ hơn 14 ngày (bronze `web__ga4_events`, silver events/event_items/event_receipts/sessions) trước khi gộp file. |
+| Lịch máy | tắt 16:00–01:00 UTC mỗi ngày | Máy ảo tắt theo lịch 23:00–08:00 giờ VN; mọi lịch Airflow nằm trong 01:00–16:00 UTC. |
 
 Theo dõi heap Trino: metric `JMX_java_lang_TYPE_Memory_ATTRIBUTE_HeapMemoryUsage_used` trên Prometheus/Grafana. Chi tiết sự cố: [huong-dan/thong-luong-silver-gold.md §5](huong-dan/thong-luong-silver-gold.md).
 
@@ -335,3 +337,4 @@ Một khách ở Hà Nội mua 2 món trên `shop` lúc 20:14 giờ VN (13:14 UT
 - Ticket bị chấm lại M2 mỗi lượt ML (khoảng 1 nghìn dòng, nhẹ): có vẻ job silver support ghi đè cột intent, chưa kiểm.
 - Một máy chủ, không HA; Spark chỉ 3 core nên các job silver xếp hàng nhau.
 - Bảo trì xoá snapshot Iceberg cũ hơn 7 ngày: chỉ quay lại phiên bản cũ của bảng trong 7 ngày.
+- Sự kiện web/phiên VN/US chỉ giữ 14 ngày; `dq__injected_vs_detected` chỉ xét lượt sinh 14 ngày gần nhất.
