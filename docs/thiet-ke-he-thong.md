@@ -214,7 +214,7 @@ flowchart LR
 | `ecom__p0__olist_batch` | tay | Olist là lịch sử, nạp một lần; có dbt riêng cho sales/ops |
 | `ecom__gold__chu_de` | Asset silver | gộp nhiều sự kiện vào lượt kế tiếp |
 | `ecom__ml__mo_hinh` | `50 4 * * *` (11:50 giờ VN) | conf `huan_luyen`, `cham_lai` |
-| `infra__iceberg__bao_tri` | `0 2 * * *` | xoá sự kiện sống VN/US > 14 ngày, gộp file nhỏ, xoá snapshot > 7 ngày, xoá file mồ côi |
+| `infra__iceberg__bao_tri` | `0 2 * * *` | xoá sự kiện sống VN/US > 14 ngày, gộp file nhỏ, xoá snapshot > 1 ngày (giữ tối thiểu 10), xoá file mồ côi |
 | `infra__dbt__openmetadata` | `45 2 * * *` | đẩy mô tả + lineage dbt lên OpenMetadata |
 | `infra__smoke__lakehouse` | tay | bài kiểm thông suốt hạ tầng |
 
@@ -336,5 +336,5 @@ Một khách ở Hà Nội mua 2 món trên `shop` lúc 20:14 giờ VN (13:14 UT
 - Sản phẩm Olist không có tên (nguồn chỉ có mã), dashboard hiện "Olist <danh mục> #<mã>".
 - Ticket bị chấm lại M2 mỗi lượt ML (khoảng 1 nghìn dòng, nhẹ): có vẻ job silver support ghi đè cột intent, chưa kiểm.
 - Một máy chủ, không HA; Spark chỉ 3 core nên các job silver xếp hàng nhau.
-- Bảo trì xoá snapshot Iceberg cũ hơn 7 ngày: chỉ quay lại phiên bản cũ của bảng trong 7 ngày.
+- Bảo trì xoá snapshot Iceberg cũ hơn 1 ngày (giữ tối thiểu 10 snapshot gần nhất): time travel chỉ khoảng 1 ngày. Lý do: đĩa máy chủ có hạn; với 7 ngày, file cũ sau rewrite còn bị giữ nên dung lượng tạm nhân đôi (01/01: đĩa 88 % → 96 %).
 - Sự kiện web/phiên VN/US chỉ giữ 14 ngày; `dq__injected_vs_detected` chỉ xét lượt sinh 14 ngày gần nhất.

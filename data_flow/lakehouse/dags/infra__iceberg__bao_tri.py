@@ -24,7 +24,7 @@ with DAG(
         task_id="bao_tri",
         conn_id="spark_default",
         application="/opt/airflow/spark_jobs/iceberg_maintenance.py",
-        application_args=["--namespaces", "bronze,silver,gold", "--snapshot-days", "7", "--orphan-days", "3",
+        application_args=["--namespaces", "bronze,silver,gold", "--snapshot-days", "1", "--orphan-days", "3",
                           "--giu-su-kien-ngay", "14"],
         name="iceberg_maintenance",
         pool="spark",
